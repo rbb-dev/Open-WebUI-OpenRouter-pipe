@@ -4,7 +4,6 @@ import asyncio
 import concurrent.futures
 import contextlib
 import contextvars
-import functools
 import inspect
 import json
 import logging
@@ -414,14 +413,6 @@ def _is_content_consumed_task_kind(task: Any) -> bool:
 
 _VALVE_DRAIN_MAX_FLUSHES = 64
 
-_TOOL_THREAD_CAP: int = 8
-
-_TOOL_THREAD_RESERVE: int = 2
-
-_TOOL_POOL_WARN_EVERY_S: float = 300.0
-
-_TOOL_WAIT_WARN_AFTER_S: float = 300.0
-
 _TOOL_CANCEL_GRACE_SECONDS: float = 5.0
 
 _PERSIST_DRAIN_SECONDS: float = 5.0
@@ -429,28 +420,6 @@ _PERSIST_DRAIN_SECONDS: float = 5.0
 _PD_LIVENESS_INTERVAL_S: float = 60.0
 
 _CHATLESS_KEEP_ALIVE_SECONDS: float = 15.0
-
-
-def _tool_thread_workers(handler: Any) -> int:
-    limit: Any = getattr(
-        getattr(handler, "valves", None), "MAX_PARALLEL_TOOLS_GLOBAL", None
-    )
-    try:
-        bound = int(limit)
-    except (TypeError, ValueError):
-        bound = 200
-    return max(1, min(_TOOL_THREAD_CAP, bound))
-
-
-def _tool_thread_share(handler: Any, width: int) -> int:
-    limit: Any = getattr(
-        getattr(handler, "valves", None), "MAX_PARALLEL_TOOLS_PER_REQUEST", None
-    )
-    try:
-        per_request = max(1, int(limit))
-    except (TypeError, ValueError):
-        per_request = 5
-    return max(width - _TOOL_THREAD_RESERVE, min(width, per_request))
 
 
 def _task_visible_channel_emitter(
@@ -728,303 +697,10 @@ def _tool_body_raised(exc: BaseException, fn: Any) -> bool:
     return False
 
 
-class _ForwardedTimer:
-    def __init__(
-        self,
-        main: asyncio.AbstractEventLoop,
-        when: float,
-        callback: Callable[..., Any],
-        args: tuple[Any, ...],
-        context: contextvars.Context | None,
-    ) -> None:
-        self._main = main
-        self._when = when
-        self._lock = threading.Lock()
-        self._handle: asyncio.TimerHandle | None = None
-        self._cancelled = False
-        main.call_soon_threadsafe(self._arm, callback, args, context)
-
-    def _arm(
-        self,
-        callback: Callable[..., Any],
-        args: tuple[Any, ...],
-        context: contextvars.Context | None,
-    ) -> None:
-        with self._lock:
-            if self._cancelled:
-                return
-            self._handle = self._main.call_at(self._when, self._fire, callback, args, context=context)
-
-    def _fire(self, callback: Callable[..., Any], args: tuple[Any, ...]) -> None:
-        if not self._cancelled:
-            callback(*args)
-
-    def cancel(self) -> None:
-        with self._lock:
-            self._cancelled = True
-            handle = self._handle
-        if handle is not None:
-            with contextlib.suppress(RuntimeError):
-                self._main.call_soon_threadsafe(handle.cancel)
-
-    def cancelled(self) -> bool:
-        return self._cancelled
-
-    def when(self) -> float:
-        return self._when
-
-
-class _ToolThreadLoop(asyncio.AbstractEventLoop):
-    def __init__(self, main: asyncio.AbstractEventLoop) -> None:
-        self._main = main
-        self._main_thread = threading.get_ident()
-
-    def is_running(self) -> bool:
-        return True
-
-    def is_closed(self) -> bool:
-        return self._main.is_closed()
-
-    def get_debug(self) -> bool:
-        return False
-
-    def time(self) -> float:
-        return self._main.time()
-
-    def call_soon_threadsafe(self, callback, *args, context=None):
-        return self._main.call_soon_threadsafe(callback, *args, context=context)
-
-    def call_soon(self, callback, *args, context=None):
-        return self._main.call_soon_threadsafe(callback, *args, context=context)
-
-    def call_at(self, when, callback, *args, context=None) -> Any:
-        return _ForwardedTimer(self._main, when, callback, args, context)
-
-    def call_later(self, delay, callback, *args, context=None) -> Any:
-        return self.call_at(self._main.time() + delay, callback, *args, context=context)
-
-    def call_exception_handler(self, context):
-        self._main.call_soon_threadsafe(self._main.call_exception_handler, context)
-
-    def create_task(self, coro: Any, *, name: Any = None, context: Any = None) -> Any:
-        if threading.get_ident() == self._main_thread:
-            return self._main.create_task(coro, name=name, context=context)
-        return asyncio.run_coroutine_threadsafe(coro, self._main)
-
-    def create_future(self):
-        return self._main.create_future()
-
-    def run_until_complete(self, future):
-        raise RuntimeError("This event loop is already running")
-
-
 class _ToolWithdrawn(Exception):
     pass
 
 
-class _ToolPoolFull(Exception):
-    def __init__(self, book: _ToolThreadBook, key: str, name: str) -> None:
-        super().__init__(key)
-        self.book = book
-        self.key = key
-        self.name = name
-
-
-_PARKED_TOOL_RESULT: tuple[str, str, list[dict[str, Any]], list[str], list[str]] = ("parked", "", [], [], [])
-
-
-@dataclass(slots=True)
-class _ToolThreadPermit:
-    key: str
-    name: str
-    running: bool = False
-    returned: bool = False
-
-
-@dataclass(slots=True, eq=False)
-class _ToolWaiter:
-    key: str
-    name: str
-    since: float
-    future: asyncio.Future[None]
-
-
-class _ToolThreadBook:
-    def __init__(
-        self, width: int, cap: int, loop: asyncio.AbstractEventLoop, logger: logging.Logger
-    ) -> None:
-        self.width = width
-        self.cap = cap
-        self.loop = loop
-        self.logger = logger
-        self._permits: dict[str, int] = {}
-        self._running: Counter[str] = Counter()
-        self._total = 0
-        self._waiters: list[_ToolWaiter] = []
-        self._warned_at: dict[str, float] = {}
-        self._timer: asyncio.TimerHandle | None = None
-        self._timer_due: float | None = None
-        self._lock = threading.Lock()
-
-    def try_admit(self, key: str, name: str) -> _ToolThreadPermit | None:
-        if self._total >= self.width or self._permits.get(key, 0) >= self.cap:
-            return None
-        self._permits[key] = self._permits.get(key, 0) + 1
-        self._total += 1
-        return _ToolThreadPermit(key, name)
-
-    def register(self, key: str, name: str, since: float) -> _ToolWaiter:
-        waiter = _ToolWaiter(key, name, since, self.loop.create_future())
-        self._waiters.append(waiter)
-        waiter.future.add_done_callback(lambda _future: self._forget_waiter(waiter))
-        due = max(since, self._warned_at.get(key, since)) + _TOOL_WAIT_WARN_AFTER_S
-        if self._timer_due is None or due < self._timer_due:
-            self._arm_wait_warning()
-        return waiter
-
-    def entered(self, permit: _ToolThreadPermit) -> None:
-        with self._lock:
-            permit.running = True
-            self._running[permit.key] += 1
-
-    def returned(self, permit: _ToolThreadPermit) -> None:
-        with self._lock:
-            if permit.returned:
-                return
-            permit.returned = True
-            if permit.running:
-                self._running[permit.key] -= 1
-                if self._running[permit.key] <= 0:
-                    self._running.pop(permit.key, None)
-        remaining = self._permits.get(permit.key, 0) - 1
-        if remaining > 0:
-            self._permits[permit.key] = remaining
-        else:
-            self._permits.pop(permit.key, None)
-        self._total -= 1
-        self.wake()
-
-    def held(self, key: str) -> int:
-        with self._lock:
-            return self._running[key]
-
-    def waiting(self, key: str) -> int:
-        return sum(1 for waiter in self._waiters if waiter.key == key and not waiter.future.done())
-
-    def idle(self) -> bool:
-        return not self._permits and not self._waiters
-
-    def supersede(self) -> None:
-        self.close()
-        if self.loop.is_closed():
-            return
-        for waiter in list(self._waiters):
-            if not waiter.future.done():
-                with contextlib.suppress(RuntimeError):
-                    waiter.future.set_result(None)
-
-    def close(self) -> None:
-        if self._timer is not None:
-            self._timer.cancel()
-            self._timer = None
-            self._timer_due = None
-
-    def wake(self) -> None:
-        free = self.width - self._total
-        if free <= 0 or not self._waiters:
-            return
-        room: dict[str, int] = {}
-        for waiter in sorted(self._waiters, key=lambda candidate: candidate.since):
-            if free <= 0:
-                break
-            if waiter.future.done():
-                continue
-            left = room.get(waiter.key)
-            if left is None:
-                left = self.cap - self._permits.get(waiter.key, 0)
-            if left > 0:
-                waiter.future.set_result(None)
-                free -= 1
-                left -= 1
-            room[waiter.key] = left
-
-    def _forget_waiter(self, waiter: _ToolWaiter) -> None:
-        with contextlib.suppress(ValueError):
-            self._waiters.remove(waiter)
-        if not self._waiters:
-            self.close()
-
-    def _oldest_waiters(self) -> dict[str, _ToolWaiter]:
-        oldest: dict[str, _ToolWaiter] = {}
-        for waiter in self._waiters:
-            if waiter.future.done():
-                continue
-            current = oldest.get(waiter.key)
-            if current is None or waiter.since < current.since:
-                oldest[waiter.key] = waiter
-        return oldest
-
-    def _wait_warning_due(self, key: str, since: float) -> float:
-        return max(since, self._warned_at.get(key, since)) + _TOOL_WAIT_WARN_AFTER_S
-
-    def _arm_wait_warning(self) -> None:
-        due = min(
-            (self._wait_warning_due(key, waiter.since) for key, waiter in self._oldest_waiters().items()),
-            default=None,
-        )
-        if due is None:
-            return
-        if self._timer is not None:
-            if self._timer_due is not None and self._timer_due <= due:
-                return
-            self._timer.cancel()
-        self._timer_due = due
-        self._timer = self.loop.call_at(max(due, self.loop.time()), self._warn_about_long_waits)
-
-    def _warn_about_long_waits(self) -> None:
-        self._timer = None
-        self._timer_due = None
-        now = self.loop.time()
-        oldest = self._oldest_waiters()
-        for key, waiter in oldest.items():
-            if now < self._wait_warning_due(key, waiter.since) - 0.001:
-                continue
-            self._warned_at[key] = now
-            self.logger.log(
-                warn_level(_warned_tool_wait, key, cooldown_s=_TOOL_WAIT_WARN_AFTER_S / 2),
-                "Tool '%s' (Tools file %s): %d call(s) are waiting for a tool thread, the oldest for %d "
-                "minute(s). %s A waiting call holds no tool slot, and nothing ends it but its request ending.",
-                waiter.name,
-                key,
-                self.waiting(key),
-                int((now - waiter.since) // 60),
-                self._wait_cause(key),
-            )
-        for key in [key for key in self._warned_at if key not in oldest]:
-            del self._warned_at[key]
-        self._arm_wait_warning()
-
-    def _wait_cause(self, key: str) -> str:
-        held = self._permits.get(key, 0)
-        if held >= self.cap:
-            return (
-                f"The file holds {held} of the {self.width} tool threads (one Tools file may hold at most "
-                f"{self.cap}), and a waiting call starts when one of those bodies returns."
-            )
-        if self._total >= self.width:
-            holders = ", ".join(
-                f"{holder} holding {count}"
-                for holder, count in sorted(self._permits.items(), key=lambda entry: (-entry[1], entry[0]))[:3]
-            )
-            return (
-                f"All {self.width} tool threads are held (the most by {holders}), and a waiting call starts "
-                "when one of those bodies returns."
-            )
-        return "A tool thread is free, but the calls ahead of this one have not taken it yet."
-
-
-_warned_tool_pool: dict[str, float] = {}
-_warned_tool_wait: dict[str, float] = {}
 _warned_plugin_dispatch: set[str] = set()
 _warned_pipes_maintenance: set[str] = set()
 
@@ -1143,8 +819,6 @@ class Pipe:
         "openrouter_tool_context",
         default=None,
     )
-    _tool_pool: concurrent.futures.ThreadPoolExecutor | None = None
-    _tool_book: _ToolThreadBook | None = None
     _stall_alarm: Any = None
     _enforcement_memo: tuple[
         tuple[Any, ...],
@@ -1925,113 +1599,6 @@ class Pipe:
                 logger=self.logger,
             )
         return self._tool_executor
-
-    def _ensure_tool_pool(self) -> concurrent.futures.ThreadPoolExecutor:
-        size = _tool_thread_workers(self)
-        pool = getattr(self, "_tool_pool", None)
-        if pool is not None and getattr(pool, "_max_workers", None) == size:
-            return pool
-        if pool is not None:
-            self._tool_pool = None
-            pool.shutdown(wait=False)
-        pool = concurrent.futures.ThreadPoolExecutor(
-            max_workers=size, thread_name_prefix="or-tool"
-        )
-        self._tool_pool = pool
-        return pool
-
-    def _ensure_tool_book(self, width: int) -> _ToolThreadBook:
-        loop = asyncio.get_running_loop()
-        cap = _tool_thread_share(self, width)
-        book = self._tool_book
-        if book is None or book.width != width or book.loop is not loop or (book.cap != cap and book.idle()):
-            if book is not None:
-                book.supersede()
-            book = self._tool_book = _ToolThreadBook(width, cap, loop, self.logger)
-        return book
-
-    async def _run_sync_tool(
-        self,
-        fn: Any,
-        args: dict[str, Any],
-        on_enter: Callable[[], bool] | None = None,
-        pool_key: str = "",
-        tool_name: str = "",
-        limit_ended: Callable[[], bool] | None = None,
-    ) -> Any:
-        loop = asyncio.get_running_loop()
-        ctx = contextvars.copy_context()
-        thread_loop = _ToolThreadLoop(loop)
-        book = self._ensure_tool_book(_tool_thread_workers(self))
-        key = pool_key or tool_name or "unnamed"
-        permit = book.try_admit(key, tool_name)
-        if permit is None:
-            raise _ToolPoolFull(book, key, tool_name)
-
-        def _invoke() -> Any:
-            if on_enter is not None and not on_enter():
-                raise _ToolWithdrawn()
-            book.entered(permit)
-            inner = getattr(fn, "__function__", None)
-            wrapped_shell = callable(inner) and not inspect.iscoroutinefunction(inner)
-            asyncio.set_event_loop(thread_loop)
-            try:
-                if not wrapped_shell:
-                    return fn(**args)
-                asyncio._set_running_loop(thread_loop)
-                coro = fn(**args)
-                try:
-                    coro.send(None)
-                except StopIteration as completed:
-                    return completed.value
-                coro.close()
-                name = getattr(inner, "__name__", None) or getattr(fn, "__name__", None) or "<unnamed>"
-                raise RuntimeError(
-                    f"Tool body suspended instead of returning after its first step ({name})."
-                )
-            finally:
-                if wrapped_shell:
-                    asyncio._set_running_loop(None)
-                asyncio.set_event_loop(None)
-
-        try:
-            future = self._ensure_tool_pool().submit(functools.partial(ctx.run, _invoke))
-        except BaseException:
-            book.returned(permit)
-            raise
-
-        def _settled(_future: concurrent.futures.Future[Any]) -> None:
-            with contextlib.suppress(RuntimeError):
-                loop.call_soon_threadsafe(book.returned, permit)
-
-        future.add_done_callback(_settled)
-        try:
-            return await asyncio.wrap_future(future)
-        except asyncio.CancelledError:
-            if permit.running and not future.done() and limit_ended is not None and limit_ended():
-                self.logger.log(
-                    warn_level(_warned_tool_pool, permit.key, cooldown_s=_TOOL_POOL_WARN_EVERY_S),
-                    "Tool '%s' (Tools file %s): a call's limit ended while its body still runs on a tool thread. "
-                    "A thread cannot be taken back, so the body keeps it until it returns. This Tools file holds "
-                    "%d of the %d tool threads; one Tools file may hold at most %d, and a further call of it waits "
-                    "until a body returns.",
-                    permit.name,
-                    permit.key,
-                    book.held(permit.key),
-                    book.width,
-                    book.cap,
-                )
-            raise
-
-    def _stop_tool_pool(self) -> None:
-        pool = getattr(self, "_tool_pool", None)
-        book, self._tool_book = self._tool_book, None
-        if book is not None:
-            book.close()
-        if pool is None:
-            return
-        self._tool_pool = None
-        pool.shutdown(wait=False)
 
     def _ensure_responses_adapter(self) -> ResponsesAdapter:
         if self._responses_adapter is None:
@@ -3498,7 +3065,6 @@ class Pipe:
 
     def shutdown(self) -> list[Any]:
         self._detach_stall_alarm()
-        self._stop_tool_pool()
         pending: list[Any] = []
         plugin_registry = getattr(self, "_plugin_registry", None)
         if plugin_registry is not None:
@@ -4329,7 +3895,6 @@ class Pipe:
                     request_id=job.request_id,
                     messages=job.body.get("messages") or [],
                     parallel_tools=job.valves.MAX_PARALLEL_TOOLS_PER_REQUEST,
-                    sync_tools_on_threads=bool(job.valves.SYNC_TOOLS_ON_THREADS),
                 )
                 tool_token = self._TOOL_CONTEXT.set(tool_context)
                 try:
@@ -5293,16 +4858,6 @@ class Pipe:
             for task in tasks:
                 task.cancel()
             raise
-        batch[:] = [item for item, task in zip(batch, tasks) if not self._parked_task(task)]
-
-    @staticmethod
-    def _parked_task(task: asyncio.Task[Any]) -> bool:
-        return (
-            task.done()
-            and not task.cancelled()
-            and task.exception() is None
-            and task.result() is _PARKED_TOOL_RESULT
-        )
 
     @staticmethod
     async def _round_clock(item: _QueuedToolCall, limit: float) -> None:
@@ -5328,7 +4883,6 @@ class Pipe:
                 {task} if clock is None else {task, clock}, return_when=asyncio.FIRST_COMPLETED
             )
             if not task.done():
-                item.limit_hit = True
                 await self._settle_cancelled_tool_tasks([task])
                 message = _limit_named_message(
                     f"Tool '{item.call.get('name')}' exceeded {batch_timeout:.0f}s and was cancelled.",
@@ -5340,8 +4894,6 @@ class Pipe:
             if clock is not None:
                 clock.cancel()
         if item.future.done():
-            return
-        if self._parked_task(task):
             return
         if message and not (task.done() and not task.cancelled()):
             if item.holds_slot and breaker is not None and ask_user_window is None:
@@ -5433,48 +4985,11 @@ class Pipe:
         gate_name = resolved_tool_name(item.call)
         if self._ensure_tool_executor()._ask_user_window(item.tool_cfg, item.args) is not None:
             return await self._run_tool_unless_breaker_open(item, context, tool_type, gate_name)
-        try:
-            async with context.per_request_semaphore:
-                if context.global_semaphore is not None:
-                    async with self._acquire_tool_global(context.global_semaphore, item.call.get("name")):
-                        return await self._run_tool_unless_breaker_open(item, context, tool_type, gate_name)
-                return await self._run_tool_unless_breaker_open(item, context, tool_type, gate_name)
-        except _ToolPoolFull as full:
-            self._park_unstarted_call(item, full, context)
-            return _PARKED_TOOL_RESULT
-        finally:
-            if item.parked_since is not None and not item.holds_slot and not self._call_is_parked(item):
-                self._wake_tool_book()
-
-    def _wake_tool_book(self) -> None:
-        book = self._tool_book
-        if book is not None:
-            book.wake()
-
-    @staticmethod
-    def _call_is_parked(item: _QueuedToolCall) -> bool:
-        return item.parked is not None and not item.parked.done()
-
-    def _park_unstarted_call(
-        self,
-        item: _QueuedToolCall,
-        full: _ToolPoolFull,
-        context: _ToolExecutionContext,
-    ) -> None:
-        item.past_breaker = True
-        if item.parked_since is None:
-            item.parked_since = asyncio.get_running_loop().time()
-        waiter = full.book.register(full.key, full.name, item.parked_since)
-        item.parked = asyncio.ensure_future(self._requeue_when_room(item, waiter, context))
-
-    @staticmethod
-    async def _requeue_when_room(
-        item: _QueuedToolCall,
-        waiter: _ToolWaiter,
-        context: _ToolExecutionContext,
-    ) -> None:
-        await waiter.future
-        await context.queue.put([item])
+        async with context.per_request_semaphore:
+            if context.global_semaphore is not None:
+                async with self._acquire_tool_global(context.global_semaphore, item.call.get("name")):
+                    return await self._run_tool_unless_breaker_open(item, context, tool_type, gate_name)
+            return await self._run_tool_unless_breaker_open(item, context, tool_type, gate_name)
 
     @timed
     async def _run_tool_unless_breaker_open(
@@ -5493,7 +5008,7 @@ class Pipe:
                 [],
             )
         breaker = self._ensure_tool_executor()._tool_breaker(context)
-        if breaker is not None and not item.past_breaker and not breaker.tool_allows(
+        if breaker is not None and not breaker.tool_allows(
             context.user_id, tool_type, gate_name
         ):
             try:
@@ -5606,7 +5121,6 @@ class Pipe:
                 return _fallback_tool_text(raw_result), [], [], []
 
         loop = asyncio.get_running_loop()
-        loop_thread = threading.get_ident()
         deadline = asyncio.timeout(None)
         tool_raised = False
 
@@ -5619,15 +5133,8 @@ class Pipe:
         def _mark_entered() -> bool:
             if not item.enter():
                 return False
-            if threading.get_ident() == loop_thread:
-                _started()
-            else:
-                with contextlib.suppress(RuntimeError):
-                    loop.call_soon_threadsafe(_started)
+            _started()
             return True
-
-        def _limit_ended() -> bool:
-            return deadline.expired() or item.limit_hit
 
         try:
             timing_mark(f"tool_run:{tool_name}:executing")
@@ -5637,10 +5144,6 @@ class Pipe:
                     await self._ensure_tool_executor()._with_current_chat(fn_to_call, item.tool_cfg, context),
                     call_args,
                     on_enter=_mark_entered,
-                    on_threads=context.sync_tools_on_threads,
-                    pool_key=str(item.tool_cfg.get("tool_id") or breaker_key),
-                    tool_name=str(breaker_key),
-                    limit_ended=_limit_ended,
                 )
             tool_raised = False
             unreachable = _reports_transport_failure(result)
@@ -5657,8 +5160,6 @@ class Pipe:
         except BaseException as exc:
             if isinstance(exc, asyncio.CancelledError):
                 item.withdraw()
-                raise
-            if isinstance(exc, _ToolPoolFull):
                 raise
             if isinstance(exc, _ToolWithdrawn):
                 return (
@@ -5707,30 +5208,10 @@ class Pipe:
         fn: ToolCallable,
         args: dict[str, Any],
         on_enter: Callable[[], bool] | None = None,
-        on_threads: bool = True,
-        pool_key: str = "",
-        tool_name: str = "",
-        limit_ended: Callable[[], bool] | None = None,
     ) -> Any:
-        inner = getattr(fn, "__function__", None)
-        if on_threads and callable(inner) and not inspect.iscoroutinefunction(inner):
-
-            def _on_thread(target: Any, kwargs: dict[str, Any]) -> Awaitable[Any]:
-                return self._run_sync_tool(
-                    target, kwargs, on_enter=on_enter, pool_key=pool_key, tool_name=tool_name, limit_ended=limit_ended
-                )
-
-            guarded = self._ensure_tool_executor()._keep_open_webui_guard(fn, _on_thread)
-            if guarded is not None:
-                return await guarded(**args)
-            return await _on_thread(fn, args)
-        if inspect.iscoroutinefunction(fn):
-            if on_enter is not None and not on_enter():
-                raise _ToolWithdrawn()
-            return await fn(**args)
-        result = await self._run_sync_tool(
-            fn, args, on_enter=on_enter, pool_key=pool_key, tool_name=tool_name, limit_ended=limit_ended
-        )
+        if on_enter is not None and not on_enter():
+            raise _ToolWithdrawn()
+        result = fn(**args)
         if inspect.isawaitable(result):
             return await result
         return result

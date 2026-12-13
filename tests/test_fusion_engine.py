@@ -1083,7 +1083,6 @@ class TestMemberFileCaptureRobustness:
             idle_timeout=None,
             user_id="u1",
             event_emitter=None,
-            sync_tools_on_threads=False,
         )
         token = pipe._TOOL_CONTEXT.set(outer_ctx)
         try:
@@ -1098,7 +1097,6 @@ class TestMemberFileCaptureRobustness:
         assert result.failed is False
         assert "![tool image](http://x/ok.png)" in result.content
         assert result.content.count("](") == 1
-        assert inner_contexts[0].sync_tools_on_threads is False
 
     @pytest.mark.asyncio
     async def test_data_urls_excluded_from_member_content(self, orchestrator_and_pipe):

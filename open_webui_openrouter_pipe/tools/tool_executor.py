@@ -10,7 +10,6 @@ import logging
 import mimetypes
 import re
 import sys
-import threading
 import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
@@ -174,20 +173,6 @@ except Exception:
     )
     _owui_get_updated_tool_function = None  # type: ignore[assignment]
 
-try:
-    from open_webui.utils.tools import (  # pyright: ignore[reportMissingImports]
-        guard_tool_enabled as _owui_guard_tool_enabled,  # type: ignore[import-not-found]
-    )
-except ImportError:
-    _owui_guard_tool_enabled = None  # type: ignore[assignment]
-except Exception:
-    logging.getLogger(__name__).warning(
-        "open_webui.utils.tools failed to import for a reason other than absence; "
-        "the features that depend on it are now disabled",
-        exc_info=True,
-    )
-    _owui_guard_tool_enabled = None  # type: ignore[assignment]
-
 _ASK_USER_GRACE_SECONDS = 15.0
 
 OPEN_WEBUI_OWNED_NAMES_KEY = "_pipe_open_webui_owned_names"
@@ -242,28 +227,21 @@ class _QueuedToolCall:
     future: asyncio.Future
     holds_slot: bool = False
     withdrawn: bool = False
-    limit_hit: bool = False
     entered_at: float | None = None
     entered: asyncio.Event = field(default_factory=asyncio.Event)
     task: asyncio.Task | None = None
-    parked: asyncio.Task | None = None
-    parked_since: float | None = None
-    past_breaker: bool = False
-    entry_lock: threading.Lock = field(default_factory=threading.Lock)
 
     def enter(self) -> bool:
-        with self.entry_lock:
-            if self.withdrawn:
-                return False
-            self.holds_slot = True
-            return True
+        if self.withdrawn:
+            return False
+        self.holds_slot = True
+        return True
 
     def withdraw(self) -> bool:
-        with self.entry_lock:
-            if self.holds_slot:
-                return False
-            self.withdrawn = True
-            return True
+        if self.holds_slot:
+            return False
+        self.withdrawn = True
+        return True
 
 
 @dataclass(slots=True)
@@ -295,7 +273,6 @@ class _ToolExecutionContext:
     terminal_files_inline: bool = False
     messages: list[dict[str, Any]] = field(default_factory=list)
     parallel_tools: int = 0
-    sync_tools_on_threads: bool = True
     address_verdicts: dict[str, bool | None] = field(default_factory=dict)
     address_budget: _AddressBudget | None = None
 
@@ -553,25 +530,6 @@ class ToolExecutor:
     @staticmethod
     def is_process_control(exc: BaseException) -> bool:
         return isinstance(exc, (SystemExit, KeyboardInterrupt, GeneratorExit))
-
-    @staticmethod
-    def _keep_open_webui_guard(
-        fn: Any, run_shell: Callable[[Any, dict[str, Any]], Awaitable[Any]]
-    ) -> Callable[..., Awaitable[Any]] | None:
-        tool_id = getattr(fn, "__tool_id__", None)
-        shell = getattr(fn, "__wrapped__", None)
-        if (
-            _owui_guard_tool_enabled is None
-            or not isinstance(tool_id, str)
-            or not callable(shell)
-            or getattr(shell, "__function__", None) is not getattr(fn, "__function__", None)
-        ):
-            return None
-
-        async def run(**kwargs: Any) -> Any:
-            return await run_shell(shell, kwargs)
-
-        return _owui_guard_tool_enabled(tool_id, run)
 
     @staticmethod
     async def _with_current_chat(fn: Any, tool_cfg: dict[str, Any], context: _ToolExecutionContext) -> Any:
@@ -1349,12 +1307,10 @@ class ToolExecutor:
         for queued in context.calls:
             if not queued.withdraw():
                 continue
-            for task in (queued.task, queued.parked):
-                if task is not None and not task.done():
-                    task.cancel()
+            if queued.task is not None and not queued.task.done():
+                queued.task.cancel()
             if not queued.future.done():
                 queued.future.set_result(self._cancelled_tool_output(queued.call))
-        self._pipe._wake_tool_book()
         while True:
             try:
                 context.queue.get_nowait()
