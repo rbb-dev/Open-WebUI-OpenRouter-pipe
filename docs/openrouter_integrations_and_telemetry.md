@@ -37,7 +37,7 @@ Before sending requests to OpenRouter, the pipe filters request bodies to the al
 | `top_p` | Sampling parameter. See the family rule on the `top_k` row: a value that is not a finite number is dropped, not refused. |
 | `reasoning` | Reasoning configuration; only recognized subfields are forwarded (unknown keys dropped). The recognized set is `context`, `effort`, `enabled`, `exclude`, `max_tokens`, `mode` and `summary`; a `reasoning` object that holds none of them is dropped rather than sent as `{}`. `max_tokens` is sent as a JSON integer: a numeric string is read as the number it spells and a fractional value rounds, while a value that expresses no number — letters, a blank string, a list, a boolean, or a non-finite number such as `inf` or `1e400` — is dropped rather than forwarded, and never refused. |
 | `include_reasoning` | OpenRouter's deprecated alias for `reasoning.exclude`. The pipe adds it only when every model the request can be served by lists it, checked against the primary `model` — where a routing variant with no catalog entry of its own is read from its base model's entry — and against every fallback in `models`; an id the catalogue does not know counts as not listing it. OpenRouter forwards the key to whichever model ends up serving, and a provider that does not know the parameter rejects the whole request: measured 2026-09-26, `/responses` with `models=[openai/gpt-4.1-mini]` and `include_reasoning: false` answered HTTP 400 from Azure, `Unknown parameter: 'include_reasoning'.` When the flag has to go and its value was `false` and the primary lists `reasoning`, thinking off is carried by merging that effort into the `reasoning` object the request already carries, so its `max_tokens` and `summary` survive, which the same session measured as accepted with zero reasoning tokens. |
-| `tools` | Tool definitions (merged from Open WebUI registry tools plus Open WebUI Direct Tool Servers when present). |
+| `tools` | Tool definitions (built from Open WebUI's registry tools). |
 | `tool_choice` | Tool selection directive. |
 | `plugins` | Legacy plugin configuration (retained for backward compatibility). |
 | `truncation` | Context-truncation strategy — what OpenRouter does when a request exceeds the model's context window. **The pipe owns this field on both arms of `AUTO_CONTEXT_TRIMMING`**, whatever the request body carried (`apply_context_transforms`): off pins `truncation: "disabled"`, on sends no `truncation` at all and carries the `context-compression` plugin instead. A request for an OpenRouter preset that saved its own `truncation` is sent without the pin, and one that saved its own `plugins` is sent without the plugin. It is on the `/responses` allowlist only, so `/chat/completions` never carries it. See §4. |
@@ -468,8 +468,7 @@ Operational guidance:
   - The OpenRouter response-healing plugin is intentionally **not** exposed by this pipe.
   - We prefer fail-fast behavior for malformed/invalid outputs so errors remain visible.
 - Tools:
-  - Tool schemas are built from Open WebUI’s `__tools__` registry plus any selected Open WebUI **Direct Tool Servers**.
-  - Direct Tool Servers are executed client-side via Open WebUI (the pipe emits `execute:tool` via Socket.IO). From Open WebUI 0.12.4 a person's own servers reach the pipe only while an administrator has turned on Direct Integrations.
+  - Tool schemas are built from Open WebUI’s `__tools__` registry.
 - Tool schema strictness:
   - `ENABLE_STRICT_TOOL_CALLING` is off by default: OpenAI rejects a strict tool whose parameters contain a free-form
     object, and Open WebUI's built-in `ask_user` is one, so strict mode is opt-in.

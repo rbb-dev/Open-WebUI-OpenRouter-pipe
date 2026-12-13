@@ -284,18 +284,9 @@ class TestToolPrefixForCollision:
         """OWUI request tools get 'owui__' prefix."""
         assert _tool_prefix_for_collision("owui_request_tools", None) == "owui__"
 
-    def test_direct_tool_server_prefix(self):
-        """Direct tool servers get 'direct__' prefix."""
-        assert _tool_prefix_for_collision("direct_tool_server", None) == "direct__"
-
     def test_extra_tools_prefix(self):
         """Extra tools get 'extra__' prefix."""
         assert _tool_prefix_for_collision("extra_tools", None) == "extra__"
-
-    def test_registry_direct_tool_prefix(self):
-        """Registry tools with direct=True get 'direct__' prefix."""
-        cfg = {"direct": True}
-        assert _tool_prefix_for_collision("owui_registry_tools", cfg) == "direct__"
 
     def test_registry_non_direct_tool_prefix(self):
         """Registry tools without direct flag get 'tool__' prefix."""
@@ -316,7 +307,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -339,7 +329,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -358,7 +347,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry={},
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -374,7 +362,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry={},
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -385,38 +372,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         assert tools[0]["name"] == "my_tool"
         # Registry should be empty in passthrough mode
         assert registry == {}
-
-    def test_collision_renaming(self):
-        """Tools with same name from different sources get renamed."""
-        # Same tool name from two sources
-        owui_registry = {
-            "search": {
-                "spec": {"name": "search", "description": "OWUI search"},
-                "callable": lambda: "owui",
-            }
-        }
-        direct_registry = {
-            "search": {
-                "spec": {"name": "search", "description": "Direct search"},
-                "callable": lambda: "direct",
-                "direct": True,
-            }
-        }
-        tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry=owui_registry,
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-        # Both tools should be present with different names
-        assert len(tools) == 2
-        names = [t["name"] for t in tools]
-        # At least one should have a prefix
-        assert any("__search" in name for name in names)
 
     def test_extra_tools_with_executor(self):
         """Extra tools with matching executor are included."""
@@ -430,7 +385,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=builtin_registry,
             extra_tools=extra_tools,
             strictify=False,
@@ -447,7 +401,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry={},
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=extra_tools,
             strictify=False,
@@ -475,7 +428,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=builtin_registry,
             extra_tools=None,
             strictify=False,
@@ -498,7 +450,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry={},
             extra_tools=None,
             strictify=False,
@@ -507,98 +458,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         )
         assert len(tools) == 1
         assert "owui_only" in registry
-
-    def test_pick_executor_falls_back_to_direct(self):
-        """An extra schema naming a resolvable direct tool is dropped and the direct entry wins.
-
-        This no longer demonstrates the _pick_executor extra-route fallback on its own:
-        the extra candidate is collapsed into the direct entry before the rename loop,
-        so there is only ever one advertisement to inspect.
-        """
-        # Use extra_tools which use _pick_executor to find executors
-        extra_tools = [{"type": "function", "name": "direct_only", "description": "extra"}]
-        direct_registry = {
-            "direct_only": {
-                "spec": {"name": "direct_only", "description": "direct"},
-                "callable": lambda: "direct_result",
-                "direct": True,
-            }
-        }
-        tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,  # No request tools
-            owui_registry={},
-            direct_registry=direct_registry,
-            builtin_registry={},
-            extra_tools=extra_tools,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-        # The extra schema names a tool the pipe can already run, so the resolved
-        # direct entry is advertised once and the extra advertisement is dropped.
-        assert len(tools) == 1
-        assert tools[0]["name"] == "direct_only"
-
-    def test_duplicate_collision_with_hash(self):
-        """Multiple collisions with same prefix get hash suffix."""
-        # Create three tools with same name but different sources
-        request_tools = [{"type": "function", "name": "common", "description": "request"}]
-        owui_registry = {
-            "common": {
-                "spec": {"name": "common", "description": "owui"},
-                "callable": lambda: "owui",
-            }
-        }
-        direct_registry = {
-            "common": {
-                "spec": {"name": "common", "description": "direct"},
-                "callable": lambda: "direct",
-                "direct": True,
-            }
-        }
-        extra_tools = [{"type": "function", "name": "common", "description": "extra"}]
-
-        # Need executor for extra tool
-        builtin_registry = {
-            "common": {
-                "spec": {"name": "common", "description": "builtin"},
-                "callable": lambda: "builtin",
-            }
-        }
-
-        tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=request_tools,
-            owui_registry=owui_registry,
-            direct_registry=direct_registry,
-            builtin_registry=builtin_registry,
-            extra_tools=extra_tools,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-        # Should have multiple unique names
-        names = [t["name"] for t in tools]
-        assert len(names) == len(set(names)), "All names should be unique"
-
-    def test_direct_registry_without_callable_skipped(self):
-        """Direct registry entries without callable are skipped (non-passthrough)."""
-        direct_registry = {
-            "no_callable": {
-                "spec": {"name": "no_callable", "description": "test"},
-                # No callable
-            }
-        }
-        tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry={},
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-        assert tools == []
 
     def test_owui_registry_tool_not_in_request_names(self):
         """OWUI registry tools not in request names are added."""
@@ -611,7 +470,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -633,7 +491,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -666,7 +523,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -693,7 +549,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -733,7 +588,6 @@ class TestPickExecutorPreferences:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry={},  # Empty to avoid adding duplicate tools
             builtin_registry=builtin_registry,
             extra_tools=None,
             strictify=False,
@@ -760,7 +614,6 @@ class TestPickExecutorPreferences:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry={},
             builtin_registry={},
             extra_tools=None,
             strictify=False,
@@ -771,39 +624,6 @@ class TestPickExecutorPreferences:
         assert len(tools) == 1
         assert "owui_tool" in registry
 
-    def test_prefer_direct_fallback(self):
-        """The extra schema that resolves to the direct entry is dropped; it is advertised once.
-
-        This no longer demonstrates the _pick_executor extra-route fallback on its own:
-        the extra candidate is collapsed into the direct entry before the rename loop,
-        so there is only ever one advertisement to inspect.
-        """
-        direct_registry = {
-            "direct_tool": {
-                "spec": {"name": "direct_tool", "description": "direct"},
-                "callable": lambda: "direct",
-            }
-        }
-
-        # Use extra_tools to test _pick_executor fallback
-        extra_tools = [{"type": "function", "name": "direct_tool", "description": "extra"}]
-
-        tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,  # No request tools
-            owui_registry={},
-            direct_registry=direct_registry,
-            builtin_registry={},
-            extra_tools=extra_tools,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-
-        # The extra schema resolves to the same direct executor, so it is advertised
-        # once, under its own name; there is no second, hash-suffixed advertisement.
-        assert len(tools) == 1
-        assert [t["name"] for t in tools] == ["direct_tool"]
-
     def test_no_executor_found(self):
         """Test when no executor is found in any registry."""
         request_tools = [{"type": "function", "name": "orphan"}]
@@ -811,7 +631,6 @@ class TestPickExecutorPreferences:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry={},
-            direct_registry={},
             builtin_registry={},
             extra_tools=None,
             strictify=False,
@@ -846,7 +665,6 @@ class TestEdgeCases:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -877,7 +695,6 @@ class TestEdgeCases:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -888,30 +705,6 @@ class TestEdgeCases:
         # Only valid tool should be included
         assert len(tools) == 1
         assert tools[0]["name"] == "valid"
-
-    def test_origin_key_fallback(self):
-        """Origin key uses fallback when not provided."""
-        direct_registry = {
-            "tool_no_key": {
-                "spec": {"name": "tool_no_key", "description": "test"},
-                "callable": lambda: "result",
-                # No origin_key provided
-            }
-        }
-
-        tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry={},
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-
-        assert len(tools) == 1
-        assert "tool_no_key" in exposed_to_origin
 
     def test_cfg_spec_not_dict_handled(self):
         """Tool cfg with non-dict spec in registry is handled."""
@@ -928,7 +721,6 @@ class TestEdgeCases:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -960,7 +752,6 @@ class TestEdgeCases:
         tools, _, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=True,
@@ -981,36 +772,6 @@ class TestEdgeCases:
 class TestAdditionalCoverage:
     """Tests for additional coverage of missing lines."""
 
-    def test_direct_registry_invalid_spec_skipped(self):
-        """Direct registry entries with invalid spec are skipped (line 285)."""
-        direct_registry = {
-            "invalid_spec": {
-                "spec": "not a dict",  # Invalid spec
-                "callable": lambda: "result",
-            },
-            "missing_spec": {
-                # No spec at all
-                "callable": lambda: "result",
-            },
-            "valid": {
-                "spec": {"name": "valid", "description": "test"},
-                "callable": lambda: "result",
-            }
-        }
-        tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry={},
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-        # Only valid entry should be included
-        assert len(tools) == 1
-        assert tools[0]["name"] == "valid"
-
     def test_owui_registry_invalid_spec_skipped(self):
         """OWUI registry entries with invalid spec are skipped (line 303)."""
         owui_registry = {
@@ -1030,7 +791,6 @@ class TestAdditionalCoverage:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=owui_registry,
-            direct_registry={},
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -1060,7 +820,6 @@ class TestAdditionalCoverage:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=owui_registry,
-            direct_registry={},
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -1088,7 +847,6 @@ class TestAdditionalCoverage:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry={},
-            direct_registry={},
             builtin_registry=builtin_registry,
             extra_tools=extra_tools,
             strictify=False,
@@ -1098,61 +856,6 @@ class TestAdditionalCoverage:
         # Only valid extra tool should be included
         assert len(tools) == 1
         assert tools[0]["name"] == "valid"
-
-    def test_hash_collision_suffix_applied(self):
-        """Hash suffix is applied when exposed_name already exists (lines 357-360).
-
-        This tests the scenario where multiple tools with the same name from
-        different sources get the same prefixed name, requiring a hash suffix.
-
-        To trigger a hash collision, we need two tools from the same source type
-        (e.g., two direct_registry entries) that have the same origin_name.
-        Since dict keys are unique, we simulate this by having two entries
-        that would produce the same exposed_name after collision renaming.
-        """
-        # Create multiple direct_registry entries that will collide
-        # The collision occurs when: owui_request + direct = same exposed_name
-        # Since different sources have different prefixes, we need two entries
-        # from direct_registry with the same tool name but different origin_keys
-
-        # Create two direct tool server entries with the same tool name
-        # This simulates two different tool servers providing the same tool
-        direct_registry = {
-            "server1_shared": {
-                "spec": {"name": "shared", "description": "server1"},
-                "callable": lambda: "server1",
-                "origin_key": "server1::shared",
-            },
-            "server2_shared": {
-                "spec": {"name": "shared", "description": "server2"},
-                "callable": lambda: "server2",
-                "origin_key": "server2::shared",
-            },
-        }
-
-        tools, registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry={},
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-
-        # Both tools should be present with unique names
-        names = [t["name"] for t in tools]
-        assert len(tools) == 2, f"Expected 2 tools, got {len(tools)}: {names}"
-        assert len(names) == len(set(names)), f"Names should be unique: {names}"
-
-        # Both should have direct__ prefix since they're both from direct_tool_server
-        # One will be direct__shared, the other will have a hash suffix
-        assert any("direct__shared" in name for name in names), f"Expected direct__shared prefix: {names}"
-        # At least one should have a hash suffix (contains __ followed by hex chars)
-        import re
-        hash_pattern = re.compile(r"__[a-f0-9]{8}$")
-        assert any(hash_pattern.search(name) for name in names), f"Expected at least one hash suffix: {names}"
 
     def test_tool_cfg_not_dict_in_final_loop(self):
         """Tool cfg that is not a dict is skipped in final loop (line 372 branch).
@@ -1181,7 +884,6 @@ class TestAdditionalCoverage:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry={},
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -1192,30 +894,6 @@ class TestAdditionalCoverage:
         # The tool is offered and nothing can run it
         assert [t["name"] for t in tools] == ["test_tool"]
         assert registry == {}
-
-    def test_direct_entry_with_passthrough_includes_without_callable(self):
-        """Direct entries without callable are included in passthrough mode."""
-        direct_registry = {
-            "no_callable": {
-                "spec": {"name": "no_callable", "description": "test"},
-                # No callable
-            }
-        }
-
-        tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry={},
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=True,  # Passthrough enabled
-            logger=None,
-        )
-
-        # Tool should be included even without callable
-        assert len(tools) == 1
-        assert tools[0]["name"] == "no_callable"
 
     def test_owui_registry_with_passthrough_includes_without_callable(self):
         """OWUI registry entries without callable are included in passthrough mode."""
@@ -1229,7 +907,6 @@ class TestAdditionalCoverage:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=owui_registry,
-            direct_registry={},
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -1248,7 +925,6 @@ class TestAdditionalCoverage:
         tools, registry, _ = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry={},
-            direct_registry={},
             builtin_registry={},
             extra_tools=extra_tools,
             strictify=False,

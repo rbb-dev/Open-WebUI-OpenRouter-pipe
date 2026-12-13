@@ -458,17 +458,15 @@ _HISTORY_TOOL_OFFER_NAMES = frozenset(
 
 def _history_tool_names_free(
     owui_registry: dict[str, dict[str, Any]] | None,
-    direct_registry: dict[str, dict[str, Any]] | None,
     incoming_tools: list[dict[str, Any]] | None,
     extra_tools: list[dict[str, Any]] | None,
 ) -> bool:
     taken: set[str] = set()
-    for registry in (owui_registry, direct_registry):
-        for cfg in (registry or {}).values():
-            spec = cfg.get("spec") if isinstance(cfg, dict) else None
-            name = spec.get("name") if isinstance(spec, dict) else None
-            if isinstance(name, str) and name.strip():
-                taken.add(name.strip())
+    for cfg in (owui_registry or {}).values():
+        spec = cfg.get("spec") if isinstance(cfg, dict) else None
+        name = spec.get("name") if isinstance(spec, dict) else None
+        if isinstance(name, str) and name.strip():
+            taken.add(name.strip())
     for source in (incoming_tools, extra_tools):
         for tool in source or []:
             name = tool.get("name") if isinstance(tool, dict) else None
@@ -695,7 +693,6 @@ def _fusion_force_tool_choice(
 
 def _resolved_tool_names(
     owui_registry: dict[str, dict[str, Any]] | None,
-    direct_registry: dict[str, dict[str, Any]] | None,
 ) -> frozenset[str]:
     names: set[str] = set()
 
@@ -705,9 +702,6 @@ def _resolved_tool_names(
 
     for name, entry in (owui_registry or {}).items():
         _add(name)
-        spec = entry.get("spec") if isinstance(entry, dict) else None
-        _add(spec.get("name") if isinstance(spec, dict) else None)
-    for entry in (direct_registry or {}).values():
         spec = entry.get("spec") if isinstance(entry, dict) else None
         _add(spec.get("name") if isinstance(spec, dict) else None)
     return frozenset(names)
@@ -961,9 +955,9 @@ class RequestOrchestrator:
         )
 
     def _resolve_fusion_live_enabled(
-        self, valves: Pipe.Valves, is_fusion: bool, is_direct: bool, plugins: Any
+        self, valves: Pipe.Valves, is_fusion: bool, plugins: Any
     ) -> bool:
-        if not (valves.ENABLE_OPENROUTER_FUSION and is_fusion and not is_direct):
+        if not (valves.ENABLE_OPENROUTER_FUSION and is_fusion):
             return False
         entry = find_fusion_entry(plugins)
         return not (isinstance(entry, dict) and entry.get("enabled") is False)
@@ -1558,22 +1552,6 @@ class RequestOrchestrator:
         request_pipe_meta = __metadata__.get(_PIPE_METADATA_KEY) if isinstance(__metadata__, dict) else None
         fusion_inner = bool(isinstance(request_pipe_meta, dict) and request_pipe_meta.get("fusion_inner"))
 
-        direct_registry: dict[str, dict[str, Any]] = {}
-        try:
-            direct_registry = self._pipe._ensure_tool_executor()._build_direct_tool_server_registry(
-                __metadata__,
-                event_call=__event_call__,
-                event_emitter=__event_emitter__,
-                strictify=bool(valves.ENABLE_STRICT_TOOL_CALLING),
-            )
-        except Exception:
-            self.logger.warning(
-                "Direct tool server registry unavailable; the model will be offered no "
-                "direct tools this request",
-                exc_info=True,
-            )
-            direct_registry = {}
-
         merged_extra_tools: list[dict[str, Any]] = []
         try:
             upstream_extra = getattr(completions_body, "extra_tools", None)
@@ -1600,15 +1578,6 @@ class RequestOrchestrator:
         owui_registry: dict[str, dict[str, Any]] = {}
         if isinstance(__tools__, dict):
             owui_registry = {k: v for k, v in __tools__.items() if isinstance(v, dict)}
-        elif isinstance(__tools__, list):
-            for entry in __tools__:
-                if not isinstance(entry, dict):
-                    continue
-                name = entry.get("name")
-                if not name and isinstance(entry.get("spec"), dict):
-                    name = entry["spec"].get("name")
-                if isinstance(name, str) and name.strip():
-                    owui_registry[name.strip()] = entry
 
         if isinstance(__metadata__, dict):
             metadata_tools_raw = __metadata__.get("tools")
@@ -1627,18 +1596,6 @@ class RequestOrchestrator:
                     for name, tool_cfg in metadata_tools.items():
                         if name not in owui_registry and name not in known_origins:
                             owui_registry[name] = tool_cfg
-
-        unreachable_direct_names = frozenset(
-            name for name, cfg in owui_registry.items()
-            if cfg.get("direct") is True and cfg.get("callable") is None
-            and not hand_every_call_back
-        )
-        owui_registry = {name: cfg for name, cfg in owui_registry.items() if name not in unreachable_direct_names}
-        if unreachable_direct_names and not owui_tool_passthrough:
-            incoming_tools = [
-                t for t in (incoming_tools or [])
-                if not (isinstance(t, dict) and t.get("name") in unreachable_direct_names)
-            ]
 
         is_builtin_ask_user = self._pipe._ensure_tool_executor()._is_builtin_ask_user
         if fusion_inner:
@@ -1673,7 +1630,7 @@ class RequestOrchestrator:
         withheld_builtin_ask_user_names: set[str] = set()
         withheld_open_webui_names: frozenset[str] = frozenset()
         if withhold_owui_tools:
-            resolved_names = _resolved_tool_names(owui_registry, direct_registry) | unreachable_direct_names
+            resolved_names = _resolved_tool_names(owui_registry)
             for name, cfg in owui_registry.items():
                 if not self._pipe._ensure_tool_executor()._is_builtin_ask_user(cfg):
                     continue
@@ -1683,7 +1640,6 @@ class RequestOrchestrator:
                     withheld_builtin_ask_user_names.add(spec_name.strip())
             withheld_open_webui_names = frozenset(resolved_names)
             owui_registry = {}
-            direct_registry = {}
             incoming_tools = [
                 t for t in (incoming_tools or [])
                 if not (isinstance(t, dict) and t.get("name") in resolved_names)
@@ -1729,7 +1685,7 @@ class RequestOrchestrator:
                 and history_message_id
                 and history_choice_ok
                 and __metadata__.get("session_id")
-                and _history_tool_names_free(owui_registry, direct_registry, incoming_tools, merged_extra_tools)
+                and _history_tool_names_free(owui_registry, incoming_tools, merged_extra_tools)
                 and _history_model_capable(__metadata__)
             ):
                 from ..tools.tool_history import history_entries as _history_entries
@@ -1748,7 +1704,6 @@ class RequestOrchestrator:
             tools, exec_registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
                 request_tool_specs=incoming_tools if incoming_tools else None,
                 owui_registry=owui_registry or None,
-                direct_registry=direct_registry or None,
                 builtin_registry=history_registry,
                 extra_tools=merged_extra_tools or None,
                 strictify=strictify,
@@ -1982,7 +1937,6 @@ class RequestOrchestrator:
                 self._pipe._model_restriction_labels([zdr_reason], valves=valves)
             )
 
-        is_direct = bool(getattr(getattr(__request__, "state", None), "direct", False))
         fusion_live = bool(valves.ENABLE_OPENROUTER_FUSION)
         fusion_enabled = fusion_live and _fusion_backend_openrouter(valves)
         fusion_model = is_fusion_model(responses_body.model)
@@ -2106,11 +2060,11 @@ class RequestOrchestrator:
                 responses_body.model,
             )
         fusion_live_enabled = self._resolve_fusion_live_enabled(
-            valves, fusion_model, is_direct, responses_body.plugins
+            valves, fusion_model, responses_body.plugins
         )
         self.logger.debug(
-            "Fusion live UI gate: model=%s fusion=%s fusion_enable=%s direct=%s -> enabled=%s",
-            responses_body.model, fusion_model, valves.ENABLE_OPENROUTER_FUSION, is_direct, fusion_live_enabled,
+            "Fusion live UI gate: model=%s fusion=%s fusion_enable=%s -> enabled=%s",
+            responses_body.model, fusion_model, valves.ENABLE_OPENROUTER_FUSION, fusion_live_enabled,
         )
         capability_model_id = vvb.get(normalized_model_id, responses_body.model)
 
@@ -2376,10 +2330,9 @@ class RequestOrchestrator:
                 and exposed != origin
             ]
             self.logger.debug(
-                "Tool ingest: request_tools=%d registry_tools=%d direct_tools=%d extra_tools=%d advertised=%d exec_registry=%d renamed=%d",
+                "Tool ingest: request_tools=%d registry_tools=%d extra_tools=%d advertised=%d exec_registry=%d renamed=%d",
                 len(incoming_tools) if isinstance(incoming_tools, list) else 0,
                 len(owui_registry) if isinstance(owui_registry, dict) else 0,
-                len(direct_registry) if isinstance(direct_registry, dict) else 0,
                 len(merged_extra_tools) if isinstance(merged_extra_tools, list) else 0,
                 len(tools) if isinstance(tools, list) else 0,
                 len(exec_registry) if isinstance(exec_registry, dict) else 0,
@@ -2464,7 +2417,7 @@ class RequestOrchestrator:
             return ImageGenerationAdapter._reachable_records(found, _image_requested) or found
 
         records = _image_model_records(_image_model)
-        resolved_tool_names = _resolved_tool_names(owui_registry, direct_registry)
+        resolved_tool_names = _resolved_tool_names(owui_registry)
         resolved_tool_names |= frozenset(
             exposed for exposed, origin in (exposed_to_origin or {}).items()
             if origin in resolved_tool_names

@@ -24,7 +24,6 @@ from open_webui_openrouter_pipe import EncryptedStr, Pipe, ResponsesBody
 from open_webui_openrouter_pipe.models.registry import ModelFamily
 from tests.package_sources import open_webui_package_dir, open_webui_tool_calling
 from tests.test_reasoning_skeleton_replay import _recorded_output, _stage_b
-from tests.test_tools import _as_open_webui_resolves_them
 
 _CALL_TOOL_ARGUMENTS = json.dumps({"tool_name": "lookup", "params": json.dumps({"q": "v"})})
 _MALFORMED_CALL_ARGUMENTS = _CALL_TOOL_ARGUMENTS[:-6]
@@ -99,18 +98,24 @@ def _model_rounds(
     return model, bodies
 
 
-def _metadata_with_deferred_lookup() -> dict[str, Any]:
+def _metadata_with_deferred_lookup(lookup_calls: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     lookup_spec = {
         "name": "lookup",
         "description": "Look it up.",
         "parameters": {"type": "object", "properties": {"q": {"type": "string"}}},
     }
-    metadata = _as_open_webui_resolves_them({
+
+    async def lookup(**kwargs: Any) -> str:
+        if lookup_calls is not None:
+            lookup_calls.append(kwargs)
+        return "lookup ran"
+
+    metadata: dict[str, Any] = {
         "chat_id": "c1",
         "message_id": "m1",
         "model": {"id": "test-model"},
-        "tool_servers": [{"url": "wss://example", "specs": [dict(lookup_spec)]}],
-    })
+        "tools": {"lookup": {"tool_id": "server:example", "type": "external", "callable": lookup, "spec": dict(lookup_spec)}},
+    }
     metadata["tools"]["call_tool"] = {
         "tool_id": "builtin:call_tool",
         "type": "builtin",
@@ -153,13 +158,12 @@ async def test_a_pipe_run_reply_resolves_the_models_call_tool_and_answers(monkey
     model, model_bodies = _model_rounds(with_malformed_call=True)
     monkeypatch.setattr(Pipe, "send_openrouter_streaming_request", model)
     monkeypatch.setattr(Pipe, "send_openrouter_nonstreaming_request_as_events", model)
-    bridge_payloads: list[dict[str, Any]] = []
+    lookup_calls: list[dict[str, Any]] = []
 
     async def event_call(payload: dict[str, Any]) -> Any:
-        bridge_payloads.append(payload)
-        return {"result": "lookup ran"}
+        return None
 
-    metadata = _metadata_with_deferred_lookup()
+    metadata = _metadata_with_deferred_lookup(lookup_calls)
     malformed_refusal = functions["resolve_tool_call"](
         {"function": {"name": "call_tool", "arguments": _MALFORMED_CALL_ARGUMENTS}},
         metadata["tools"],
@@ -249,9 +253,7 @@ async def test_a_pipe_run_reply_resolves_the_models_call_tool_and_answers(monkey
         and item.get("call_id") == "call_B"
     )
     assert malformed_output == malformed_refusal, (malformed_output, malformed_refusal)
-    assert len(bridge_payloads) == 1, bridge_payloads
-    assert bridge_payloads[0]["data"]["name"] == "lookup"
-    assert bridge_payloads[0]["data"]["params"] == {"q": "v"}
+    assert lookup_calls == [{"q": "v"}], lookup_calls
     assert isinstance(result, str) and "all done." in result, result
 
 

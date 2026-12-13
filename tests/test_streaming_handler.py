@@ -12561,37 +12561,6 @@ class TestToolCitationHarvesting:
         return emitted
 
     @staticmethod
-    def _collision_registry(*, collide: bool, name: str, source: str = "direct"):
-        """The real collision build: an Open WebUI registry tool of `name`, plus a second
-        tool of the same name from another origin, which forces the pipe to rename both."""
-        from open_webui_openrouter_pipe.tools.tool_registry import (
-            _build_collision_safe_tool_specs_and_registry,
-        )
-
-        async def builtin_callable(**_kwargs):
-            return "unused"
-
-        owui_registry = {name: {"callable": builtin_callable, "spec": {"name": name, "description": "owui", "parameters": {}},
-                                "type": "builtin", "tool_id": f"{_owui_builtin_tool_id_prefix()}{name}"}}
-        direct_registry = None
-        if collide:
-            async def sibling_callable(**_kwargs):
-                return "unused"
-
-            sibling = {"callable": sibling_callable, "spec": {"name": name, "description": "sibling", "parameters": {}}}
-            if source == "direct":
-                sibling = dict(sibling, direct=True, server={"id": "s1", "url": "ws://x"}, origin_key=f"{name}::0::0")
-                direct_registry = {f"{name}::0::0": sibling}
-            else:
-                owui_registry = dict(owui_registry, **{f"other::{name}": sibling})
-        tools, exec_registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None, owui_registry=owui_registry, direct_registry=direct_registry,
-            builtin_registry=None, extra_tools=None, strictify=False,
-            owui_tool_passthrough=False, logger=None,
-        )
-        return [t["name"] for t in tools], exec_registry, exposed_to_origin
-
-    @staticmethod
     def _spy_on_owui_extractor(monkeypatch):
         """Record which tool name reached Open WebUI's own extractor, and run the real one."""
         import open_webui_openrouter_pipe.streaming.streaming_core as sc

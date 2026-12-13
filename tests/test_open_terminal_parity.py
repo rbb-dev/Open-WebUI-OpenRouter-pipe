@@ -26,7 +26,6 @@ from typing import Any, Optional, cast
 import pytest
 
 from tests.package_sources import open_webui_package_dir
-from tests.test_tools import _as_open_webui_resolves_them
 
 FILE = {"exists": True, "path": "/home/user/t.txt", "name": "t.txt"}
 HEADERS = {"Content-Type": "application/json"}
@@ -210,7 +209,7 @@ async def test_with_cards_off_a_chat_file_runs_the_file_tool_and_keeps_its_card_
         "file_tool": file_tool,
     }
     _tools, registry, _map = _build_collision_safe_tool_specs_and_registry(
-        request_tool_specs=None, owui_registry={"display_file": terminal}, direct_registry=None,
+        request_tool_specs=None, owui_registry={"display_file": terminal},
         builtin_registry=None, extra_tools=None, strictify=False, owui_tool_passthrough=False, logger=None,
     )
     paths = ["3f2504e0-4f89-41d3-9a0c-0305e82c3301", FILE["path"]]

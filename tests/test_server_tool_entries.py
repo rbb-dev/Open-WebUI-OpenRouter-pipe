@@ -168,9 +168,6 @@ async def _image_size_notice(monkeypatch, size, ratio, *, image_generation_on=Tr
         pipe._artifact_store._db_fetch = AsyncMock(return_value=None)
         pipe._ensure_reasoning_config_manager()._apply_reasoning_preferences = Mock(return_value=None)
         pipe._ensure_reasoning_config_manager()._apply_gemini_thinking_config = Mock(return_value=None)
-        pipe._ensure_tool_executor()._build_direct_tool_server_registry = Mock(
-            return_value={}
-        )
         pipe._streaming_handler._select_llm_endpoint_with_forced = Mock(
             return_value=("chat_completions", False)
         )
@@ -270,9 +267,6 @@ async def _drive_request(
         pipe._artifact_store._db_fetch = AsyncMock(return_value=None)
         pipe._ensure_reasoning_config_manager()._apply_reasoning_preferences = Mock(return_value=None)
         pipe._ensure_reasoning_config_manager()._apply_gemini_thinking_config = Mock(return_value=None)
-        pipe._ensure_tool_executor()._build_direct_tool_server_registry = Mock(
-            return_value={}
-        )
         pipe._streaming_handler._select_llm_endpoint_with_forced = Mock(
             return_value=("chat_completions", False)
         )

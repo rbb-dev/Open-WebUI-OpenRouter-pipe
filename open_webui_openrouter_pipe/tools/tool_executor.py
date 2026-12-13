@@ -9,7 +9,6 @@ import logging
 import mimetypes
 import re
 import sys
-import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -41,7 +40,6 @@ from ..storage.owui_files import (
 from ..storage.persistence import generate_item_id
 from ..storage.receive_spool import RECEIVE_ITEM_MAX_BYTES
 from .tool_registry import OWUI_OWNS_KEY, RESOLVER_ERROR_KEY
-from .tool_schema import _declared_parameter_names, strictified_tool_parameters
 
 if TYPE_CHECKING:
     from starlette.requests import Request
@@ -189,23 +187,11 @@ def resolved_tool_name(call: dict[str, Any]) -> str:
     return raw_name.strip() if isinstance(raw_name, str) else ""
 
 
-_BROWSER_TRANSPORT_ERRORS = frozenset({
-    "Client session disconnected.",
-    "Event call timed out. The browser tab may be inactive or closed.",
-    "Tool Server Not Found",
-})
-_HTTP_ERROR_PREFIX = "HTTP error! Status:"
 _OWUI_PRE_DISPATCH_ERROR_PREFIXES = (
     "No matching route found for operationId: ",
     "No matching method found for operationId: ",
     "Request body expected for operation '",
 )
-
-
-def _reports_a_browser_transport_failure(error: Any) -> bool:
-    if not isinstance(error, str):
-        return False
-    return error in _BROWSER_TRANSPORT_ERRORS or error.startswith(_HTTP_ERROR_PREFIX)
 
 
 @dataclass(slots=True)
@@ -512,7 +498,7 @@ class ToolExecutor:
 
     @staticmethod
     async def _with_current_chat(fn: Any, tool_cfg: dict[str, Any], context: _ToolExecutionContext) -> Any:
-        if _owui_get_updated_tool_function is None or tool_cfg.get("direct"):
+        if _owui_get_updated_tool_function is None:
             return fn
         return await _owui_get_updated_tool_function(
             function=fn,
@@ -903,113 +889,6 @@ class ToolExecutor:
             raise
 
         return [result for result in slots if result is not None]
-
-    @timed
-    def _build_direct_tool_server_registry(
-        self,
-        __metadata__: dict[str, Any],
-        *,
-        event_call: Callable[[dict[str, Any]], Awaitable[Any]] | None,
-        event_emitter: EventEmitter | None,
-        strictify: bool = True,
-    ) -> dict[str, dict[str, Any]]:
-        direct_registry: dict[str, dict[str, Any]] = {}
-
-        try:
-            if not isinstance(__metadata__, dict):
-                return {}
-            resolved = __metadata__.get("tools")
-            if not isinstance(resolved, dict) or not resolved:
-                return {}
-            if event_call is None:
-                return {}
-
-            def _browser_call(
-                allowed: set[str],
-                tool_name: str,
-                server_payload: dict[str, Any],
-                send: Callable[[dict[str, Any]], Awaitable[Any]],
-            ) -> Callable[..., Awaitable[Any]]:
-                async def _direct_tool_callable(**kwargs: Any) -> Any:
-                    try:
-                        filtered = {k: v for k, v in kwargs.items() if k in allowed}
-                        session_id = __metadata__.get("session_id")
-
-                        payload = {
-                            "type": "execute:tool",
-                            "data": {
-                                "id": str(uuid.uuid4()),
-                                "name": tool_name,
-                                "params": filtered,
-                                "server": server_payload,
-                                "session_id": session_id,
-                            },
-                        }
-                        reply = await send(payload)
-                        if isinstance(reply, dict) and _reports_a_browser_transport_failure(reply.get("error")):
-                            return [reply, None]
-                        return reply
-                    except Exception as exc:
-                        detail = str(exc) or type(exc).__name__
-                        self.logger.debug("Direct tool '%s' failed: %s", tool_name, exc, exc_info=True)
-                        with contextlib.suppress(Exception):
-                            await self._pipe._event_emitter_handler._emit_notification(
-                                event_emitter,
-                                f"Tool '{tool_name}' failed: {detail}",
-                                level="warning",
-                            )
-                        return [{"error": detail}, None]
-
-                return _direct_tool_callable
-
-            for entry in resolved.values():
-                try:
-                    if not (isinstance(entry, dict) and entry.get("direct") is True):
-                        continue
-                    spec = entry.get("spec")
-                    server = entry.get("server")
-                    if not isinstance(spec, dict) or not isinstance(server, dict):
-                        continue
-                    raw_name = spec.get("name")
-                    if not isinstance(raw_name, str) or not raw_name.strip():
-                        continue
-
-                    parameters = spec.get("parameters")
-                    allowed_params = set(
-                        _declared_parameter_names(
-                            strictified_tool_parameters(parameters) if strictify else parameters
-                        )
-                    )
-
-                    spec_payload = dict(spec)
-                    spec_payload["name"] = raw_name
-                    server_payload = dict(server)
-                    with contextlib.suppress(Exception):
-                        server_payload.pop("specs", None)
-
-                    origin_key = f"{raw_name}::direct"
-                    registry_key = origin_key
-                    ordinal = 2
-                    while registry_key in direct_registry:
-                        registry_key = f"{origin_key}#{ordinal}"
-                        ordinal += 1
-                    direct_registry[registry_key] = {
-                        "spec": spec_payload,
-                        "direct": True,
-                        "server": server_payload,
-                        "callable": _browser_call(allowed_params, raw_name, server_payload, event_call),
-                        "origin_key": origin_key,
-                        "source": entry,
-                        **({"file_tool": entry["file_tool"]} if isinstance(entry.get("file_tool"), dict) else {}),
-                    }
-                except Exception:
-                    self.logger.debug("Skipping malformed direct tool spec", exc_info=True)
-                    continue
-
-            return direct_registry
-        except Exception:
-            self.logger.debug("Direct tool server registry build failed", exc_info=True)
-            return {}
 
     async def _notify_tool_breaker_skips(
         self,

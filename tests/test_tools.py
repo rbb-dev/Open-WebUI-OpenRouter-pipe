@@ -439,297 +439,6 @@ async def test_idle_timeout_returns_failed_output_and_continues():
         await pipe.close()
 
 
-def _as_open_webui_resolves_them(metadata: Any) -> Any:
-    """What Open WebUI 0.12.0's middleware does with the browser's tool servers before calling the pipe: it copies each
-    server, pops the copy's `specs` and `system_prompt`, and puts every spec into the request's resolved tools as
-    `{"spec", "direct": True, "server"}`, leaving `metadata["tool_servers"]` as the browser sent it. The pipe's
-    browser-run tools come only from those resolved entries, and any gate Open WebUI applies there applies to the pipe."""
-    if not isinstance(metadata, dict):
-        return metadata
-    resolved: dict[str, Any] = {}
-    for index, server in enumerate(metadata.get("tool_servers") or []):
-        if not isinstance(server, dict):
-            continue
-        server = dict(server)
-        server.pop("system_prompt", None)
-        for spec_index, spec in enumerate(server.pop("specs", None) or []):
-            name = spec.get("name") if isinstance(spec, dict) else None
-            key = name if isinstance(name, str) and name.strip() else f"entry-{index}-{spec_index}"
-            resolved[key] = {"spec": spec, "direct": True, "server": server}
-    if resolved:
-        metadata["tools"] = resolved
-    return metadata
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_invalid_metadata():
-    """Test that invalid metadata returns empty registry (line 251)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        registry = executor._build_direct_tool_server_registry(
-            "not a dict",
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        assert registry == {}
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_no_tool_servers():
-    """Test that missing tool_servers returns empty registry (line 253-254)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        registry = executor._build_direct_tool_server_registry(
-            {"no_servers_here": True},
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        assert registry == {}
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_no_event_call():
-    """Test that missing event_call returns empty registry (line 255-257)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({"tool_servers": [{"specs": [{"name": "test_tool"}]}]}),
-            event_call=None,
-            event_emitter=AsyncMock(),
-        )
-
-        assert registry == {}
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_invalid_server_entry():
-    """Test that invalid server entries are skipped (line 261-262)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({"tool_servers": ["not a dict", None, 123]}),
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        assert registry == {}
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_empty_specs():
-    """Test that servers without specs are skipped (line 264)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({"tool_servers": [{"name": "server1"}]}),
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        assert registry == {}
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_invalid_spec_entry():
-    """Test that invalid spec entries are skipped (line 286-287)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                "tool_servers": [
-                    {
-                        "specs": [
-                            "not a dict",
-                            {"no_name": True},
-                            {"name": ""},
-                            {"name": "valid_tool", "parameters": {"type": "object", "properties": {"x": {"type": "string"}}}},
-                        ]
-                    }
-                ]
-            }),
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        assert len(registry) == 1
-        assert any("valid_tool" in key for key in registry)
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_callable_execution():
-    """Test that generated callable executes properly (lines 307-351)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        event_call_results = []
-
-        async def mock_event_call(payload: dict) -> Any:
-            event_call_results.append(payload)
-            return {"result": "success"}
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                "session_id": "test-session",
-                "tool_servers": [
-                    {
-                        "name": "test_server",
-                        "specs": [
-                            {
-                                "name": "test_tool",
-                                "parameters": {
-                                    "type": "object",
-                                    "properties": {"param1": {"type": "string"}},
-                                },
-                            }
-                        ],
-                    }
-                ],
-            }),
-            event_call=mock_event_call,
-            event_emitter=AsyncMock(),
-        )
-
-        assert len(registry) == 1
-        key = list(registry.keys())[0]
-        callable_fn = registry[key]["callable"]
-
-        # Execute the callable
-        result = await callable_fn(param1="test_value", extra_param="ignored")
-
-        assert len(event_call_results) == 1
-        payload = event_call_results[0]
-        assert payload["type"] == "execute:tool"
-        assert payload["data"]["name"] == "test_tool"
-        assert payload["data"]["params"] == {"param1": "test_value"}
-        assert payload["data"]["session_id"] == "test-session"
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_no_direct_tool_registry_is_built_without_an_event_channel(pipe_instance):
-    """No event channel means no direct-tool callables at all.
-
-    Direct tool servers execute client-side over Socket.IO, so without an event channel
-    nothing could run one. The builder returns empty rather than handing back closures
-    that must then check for the channel they were built without.
-
-    This replaces two tests that named an in-closure `if _event_call is None` branch.
-    That branch was UNREACHABLE -- `_event_call` is a default-argument capture of
-    `event_call` and the builder early-returns when it is None -- so it has been deleted
-    and this pins the guarantee that makes it unnecessary. One of the two replaced tests
-    defined a nested coroutine returning the error literal and asserted that literal
-    against itself; the other asserted the event call HAD been made, the other branch.
-    """
-    executor = pipe_instance._ensure_tool_executor()
-    metadata = {
-        "tool_servers": [
-            {"specs": [{"name": "t", "parameters": {"type": "object", "properties": {}}}]}
-        ]
-    }
-    registry = executor._build_direct_tool_server_registry(
-        _as_open_webui_resolves_them(metadata), event_call=None, event_emitter=AsyncMock()
-    )
-    assert registry == {}, (
-        f"a direct-tool registry was built with no event channel: {registry!r}. Every "
-        "callable in it would be unable to reach the client that must execute it."
-    )
-
-    with_channel = executor._build_direct_tool_server_registry(
-        _as_open_webui_resolves_them(metadata), event_call=AsyncMock(), event_emitter=AsyncMock()
-    )
-    assert with_channel, (
-        "the registry was empty WITH an event channel too, so the assertion above holds "
-        "for the wrong reason"
-    )
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_callable_exception():
-    """Test that callable handles exceptions gracefully (lines 342-351)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        async def failing_event_call(payload: dict) -> Any:
-            raise RuntimeError("Event call failed")
-
-        notification_calls = []
-
-        async def mock_emitter(event: dict) -> None:
-            notification_calls.append(event)
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                "tool_servers": [
-                    {
-                        "specs": [{"name": "test_tool", "parameters": {"type": "object", "properties": {}}}]
-                    }
-                ],
-            }),
-            event_call=failing_event_call,
-            event_emitter=mock_emitter,
-        )
-
-        key = list(registry.keys())[0]
-        callable_fn = registry[key]["callable"]
-
-        result = await callable_fn()
-        assert result == [{"error": "Event call failed"}, None]
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_outer_exception():
-    """Test that outer exception returns empty registry (lines 380-382)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        class BadDict(dict):
-            def get(self, key, default=None):
-                if key == "tools":
-                    raise RuntimeError("Intentional error")
-                return super().get(key, default)
-
-        registry = executor._build_direct_tool_server_registry(
-            BadDict(),
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        assert registry == {}
-    finally:
-        await pipe.close()
-
-
 @pytest.mark.asyncio
 async def test_notify_tool_breaker_no_emitter():
     """Test that notify_tool_breaker does nothing without emitter (line 463)."""
@@ -1097,54 +806,6 @@ async def test_execute_function_calls_whitespace_tool_name():
 
 
 @pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_with_parameters():
-    """Test building registry with proper parameter filtering."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        call_received = {"params": None}
-
-        async def mock_event_call(payload: dict) -> Any:
-            call_received["params"] = payload["data"]["params"]
-            return {"result": "ok"}
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                "session_id": "sess-123",
-                "tool_servers": [
-                    {
-                        "name": "server1",
-                        "specs": [
-                            {
-                                "name": "parameterized_tool",
-                                "parameters": {
-                                    "type": "object",
-                                    "properties": {
-                                        "allowed_param": {"type": "string"},
-                                        "another_allowed": {"type": "integer"},
-                                    },
-                                },
-                            }
-                        ],
-                    }
-                ],
-            }),
-            event_call=mock_event_call,
-            event_emitter=AsyncMock(),
-        )
-
-        key = list(registry.keys())[0]
-        callable_fn = registry[key]["callable"]
-
-        await callable_fn(allowed_param="test", another_allowed=42, disallowed="should be filtered")
-
-        assert call_received["params"] == {"allowed_param": "test", "another_allowed": 42}
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
 async def test_execute_function_calls_empty_args_no_required_in_context():
     """Test empty string args with no required params in context-based path (line 150)."""
     pipe = Pipe()
@@ -1197,95 +858,6 @@ async def test_execute_function_calls_empty_args_no_required_in_context():
 
 
 @pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_spec_exception():
-    """Test that exceptions in spec processing are handled (lines 361-364)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        class BadSpec:
-            def get(self, key, default=None):
-                if key == "name":
-                    return "test_tool"
-                if key == "parameters":
-                    raise RuntimeError("Intentional error in parameters")
-                return default
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                "tool_servers": [
-                    {
-                        "specs": [
-                            BadSpec(),
-                            {"name": "valid_tool"},
-                        ]
-                    }
-                ]
-            }),
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        assert isinstance(registry, dict)
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_server_exception():
-    """Test that exceptions in server processing are handled (lines 365-368)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        class BadEntry(dict):
-            def get(self, key, default=None):
-                if key == "spec":
-                    raise RuntimeError("Intentional error")
-                return super().get(key, default)
-
-        registry = executor._build_direct_tool_server_registry(
-            {
-                "tools": {
-                    "bad": BadEntry(direct=True),
-                    "valid_tool": {"spec": {"name": "valid_tool"}, "direct": True, "server": {"url": "http://tools.local"}},
-                }
-            },
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        assert [entry["spec"]["name"] for entry in registry.values()] == ["valid_tool"]
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_transform_exception():
-    """Test that exception in transform_owui_tools is handled (lines 377-378)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                "tool_servers": [
-                    {
-                        "specs": [{"name": "test_tool", "parameters": {"type": "object", "properties": {}}}]
-                    }
-                ]
-            }),
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        # Should have processed successfully
-        assert len(registry) == 1
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
 async def test_execute_function_calls_raises_without_context():
     """Test that _execute_function_calls raises ValueError when no context set."""
     pipe = Pipe()
@@ -1295,81 +867,6 @@ async def test_execute_function_calls_raises_without_context():
         calls = [{"type": "function_call", "call_id": "c1", "name": "my_tool", "arguments": "{}"}]
         with pytest.raises(ValueError, match="tool execution context"):
             await pipe._ensure_tool_executor()._execute_function_calls(calls, tools)
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_no_session_id():
-    """Test direct tool callable when metadata has no session_id."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        call_received = {"session_id": "not_called"}
-
-        async def mock_event_call(payload: dict) -> Any:
-            call_received["session_id"] = payload["data"]["session_id"]
-            return {"result": "ok"}
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                # No session_id in metadata
-                "tool_servers": [
-                    {
-                        "specs": [{"name": "test_tool", "parameters": {"type": "object", "properties": {}}}]
-                    }
-                ],
-            }),
-            event_call=mock_event_call,
-            event_emitter=AsyncMock(),
-        )
-
-        key = list(registry.keys())[0]
-        callable_fn = registry[key]["callable"]
-        await callable_fn()
-
-        assert call_received["session_id"] is None
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_no_parameters():
-    """Test direct tool callable when spec has no parameters."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        call_received = {"params": "not_called"}
-
-        async def mock_event_call(payload: dict) -> Any:
-            call_received["params"] = payload["data"]["params"]
-            return {"result": "ok"}
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                "session_id": "sess-1",
-                "tool_servers": [
-                    {
-                        "specs": [
-                            {
-                                "name": "no_params_tool",
-                                # No parameters field
-                            }
-                        ]
-                    }
-                ],
-            }),
-            event_call=mock_event_call,
-            event_emitter=AsyncMock(),
-        )
-
-        key = list(registry.keys())[0]
-        callable_fn = registry[key]["callable"]
-        await callable_fn(extra="should_be_filtered")
-
-        assert call_received["params"] == {}
     finally:
         await pipe.close()
 
@@ -1456,190 +953,6 @@ async def test_multiple_tools_with_various_errors():
             assert all(o["type"] == "function_call_output" for o in outputs)
         finally:
             pipe._TOOL_CONTEXT.reset(token)
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_registry_spec_with_failing_dict():
-    """Test spec processing with a dict-like object that raises on certain ops (lines 361-364)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        class FailingDict(dict):
-            _call_count = 0
-
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, **kwargs)
-                self._call_count = 0
-
-            def keys(self):
-                # Raise on second call
-                self._call_count += 1
-                if self._call_count > 3:
-                    raise RuntimeError("Intentional failure")
-                return super().keys()
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                "tool_servers": [
-                    {
-                        "specs": [
-                            {
-                                "name": "test_tool",
-                                "parameters": {
-                                    "type": "object",
-                                    "properties": FailingDict({"x": {"type": "string"}}),
-                                },
-                            }
-                        ]
-                    }
-                ],
-            }),
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        assert isinstance(registry, dict)
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_metadata_get_fails():
-    """Test callable handles failing metadata.get() (lines 326-327)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        call_received = {"session_id": "not_called"}
-
-        async def mock_event_call(payload: dict) -> Any:
-            call_received["session_id"] = payload["data"]["session_id"]
-            return {"result": "ok"}
-
-        # Create metadata that fails on get
-        class FailingMetadata(dict):
-            def get(self, key, default=None):
-                if key == "session_id":
-                    raise RuntimeError("Intentional failure")
-                return super().get(key, default)
-
-        metadata = FailingMetadata()
-        metadata["tool_servers"] = [
-            {"specs": [{"name": "test_tool", "parameters": {"type": "object", "properties": {}}}]}
-        ]
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them(metadata),
-            event_call=mock_event_call,
-            event_emitter=AsyncMock(),
-        )
-
-        key = list(registry.keys())[0]
-        callable_fn = registry[key]["callable"]
-
-        result = await callable_fn()
-
-        assert call_received["session_id"] == "not_called", (
-            "the tool call was dispatched without a usable session id; Open WebUI "
-            "cannot route it, so the call burns the full tool timeout"
-        )
-        assert "error" in str(result).lower(), result
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_bad_properties_keys():
-    """Test callable handles failing properties.keys() (lines 320-321)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        call_received = {"params": "not_called"}
-
-        async def mock_event_call(payload: dict) -> Any:
-            call_received["params"] = payload["data"]["params"]
-            return {"result": "ok"}
-
-        class FailingProperties(dict):
-            def keys(self):
-                raise RuntimeError("Intentional failure")
-
-            def items(self):
-                raise RuntimeError("Intentional failure")
-
-            def __iter__(self):
-                raise RuntimeError("Intentional failure")
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                "session_id": "sess-1",
-                "tool_servers": [
-                    {
-                        "specs": [
-                            {
-                                "name": "test_tool",
-                                "parameters": {
-                                    "type": "object",
-                                    "properties": FailingProperties({"x": {"type": "string"}}),
-                                },
-                            }
-                        ]
-                    }
-                ],
-            }),
-            event_call=mock_event_call,
-            event_emitter=AsyncMock(),
-        )
-
-        assert registry == {}, (
-            "a tool whose parameters could not be read was advertised to the model; "
-            "it would be invoked with no arguments and still look successful"
-        )
-        assert call_received["params"] == "not_called"
-    finally:
-        await pipe.close()
-
-
-@pytest.mark.asyncio
-async def test_build_direct_tool_server_spec_params_access_fails():
-    """Test spec processing when parameters access fails (lines 300-301)."""
-    pipe = Pipe()
-    try:
-        executor = pipe._ensure_tool_executor()
-
-        class FailingParams(dict):
-            def get(self, key, default=None):
-                if key == "properties":
-                    raise RuntimeError("Intentional failure")
-                return super().get(key, default)
-
-            def items(self):
-                raise RuntimeError("Intentional failure")
-
-        registry = executor._build_direct_tool_server_registry(
-            _as_open_webui_resolves_them({
-                "tool_servers": [
-                    {
-                        "specs": [
-                            {
-                                "name": "test_tool",
-                                "parameters": FailingParams({"type": "object"}),
-                            }
-                        ]
-                    }
-                ],
-            }),
-            event_call=AsyncMock(),
-            event_emitter=AsyncMock(),
-        )
-
-        assert registry == {}, (
-            "a tool whose parameters could not be read was advertised to the model"
-        )
     finally:
         await pipe.close()
 
@@ -1950,18 +1263,9 @@ class TestToolPrefixForCollision:
         """Test prefix for owui_request_tools source."""
         assert _tool_prefix_for_collision("owui_request_tools", None) == "owui__"
 
-    def test_direct_tool_server_prefix(self):
-        """Test prefix for direct_tool_server source."""
-        assert _tool_prefix_for_collision("direct_tool_server", None) == "direct__"
-
     def test_extra_tools_prefix(self):
         """Test prefix for extra_tools source."""
         assert _tool_prefix_for_collision("extra_tools", None) == "extra__"
-
-    def test_registry_tools_with_direct_flag(self):
-        """Test prefix for registry tools with direct flag."""
-        tool_cfg = {"direct": True}
-        assert _tool_prefix_for_collision("owui_registry_tools", tool_cfg) == "direct__"
 
     def test_registry_tools_without_direct_flag(self):
         """Test prefix for registry tools without direct flag."""
@@ -1985,7 +1289,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -2014,7 +1317,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=builtin_registry,
             extra_tools=None,
             strictify=False,
@@ -2036,7 +1338,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -2056,7 +1357,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -2068,57 +1368,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         assert tools[0]["name"] == "pass_tool"
         assert exec_reg == {}
         assert origin_map["pass_tool"] == "pass_tool"
-
-    def test_direct_registry_tools(self):
-        """Test direct registry tools are included."""
-        async def direct_callable(**kwargs):
-            return "direct"
-
-        direct_registry = {
-            "tool::0::0": {
-                "spec": {"name": "direct_tool", "description": "Direct"},
-                "callable": direct_callable,
-                "direct": True,
-                "origin_key": "tool::0::0",
-            }
-        }
-
-        tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry=None,
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-
-        assert len(tools) == 1
-        assert tools[0]["name"] == "direct_tool"
-        assert "direct_tool" in exec_reg
-
-    def test_direct_registry_without_callable_skipped(self):
-        """Test direct registry tools without callable are skipped in pipeline mode."""
-        direct_registry = {
-            "tool::0::0": {
-                "spec": {"name": "no_callable", "description": "No callable"},
-                "direct": True,
-            }
-        }
-
-        tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry=None,
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-
-        assert tools == []
 
     def test_owui_registry_tools(self):
         """Test OWUI registry tools are included."""
@@ -2135,7 +1384,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -2170,7 +1418,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=builtin_registry,
             extra_tools=None,
             strictify=False,
@@ -2191,7 +1438,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -2219,7 +1465,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=builtin_registry,
             extra_tools=extra_tools,
             strictify=False,
@@ -2240,7 +1485,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=extra_tools,
             strictify=False,
@@ -2259,7 +1503,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=extra_tools,
             strictify=False,
@@ -2269,84 +1512,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
 
         assert len(tools) == 1
         assert tools[0]["name"] == "pass_extra"
-
-    def test_collision_renaming(self):
-        """Test that colliding tool names are renamed."""
-        async def callable_fn(**kwargs):
-            return "result"
-
-        request_tools = [
-            {"type": "function", "name": "search", "description": "From request"},
-        ]
-        builtin_registry = {
-            "search": {
-                "spec": {"name": "search", "description": "Builtin"},
-                "callable": callable_fn,
-            }
-        }
-        direct_registry = {
-            "search::0::0": {
-                "spec": {"name": "search", "description": "Direct"},
-                "callable": callable_fn,
-                "direct": True,
-                "origin_key": "search::0::0",
-            }
-        }
-
-        tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=request_tools,
-            owui_registry=None,
-            direct_registry=direct_registry,
-            builtin_registry=builtin_registry,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-
-        # Should have renamed tools
-        names = {t["name"] for t in tools}
-        assert "owui__search" in names
-        assert "direct__search" in names
-        assert origin_map["owui__search"] == "search"
-        assert origin_map["direct__search"] == "search"
-
-    def test_collision_with_hash_digest(self):
-        """Test that further collisions add hash digest."""
-        async def callable_fn(**kwargs):
-            return "result"
-
-        direct_registry = {
-            "search::0::0": {
-                "spec": {"name": "search", "description": "Direct 1"},
-                "callable": callable_fn,
-                "direct": True,
-                "origin_key": "search::0::0",
-            },
-            "search::1::0": {
-                "spec": {"name": "search", "description": "Direct 2"},
-                "callable": callable_fn,
-                "direct": True,
-                "origin_key": "search::1::0",
-            },
-        }
-
-        tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry=None,
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-
-        names = [t["name"] for t in tools]
-        assert len(names) == 2
-        assert any("direct__search" in n for n in names)
-        hash_suffixed = [n for n in names if "__" in n and len(n) > len("direct__search")]
-        assert len(hash_suffixed) >= 1
 
     def test_invalid_request_tools_skipped(self):
         """Test that invalid request tools are skipped."""
@@ -2360,28 +1525,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=None,
-            direct_registry=None,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=True,
-            logger=None,
-        )
-
-        assert tools == []
-
-    def test_invalid_direct_registry_skipped(self):
-        """Test that invalid direct registry entries are skipped."""
-        direct_registry = {
-            "invalid1": {"spec": "not_a_dict"},
-            "invalid2": {"spec": {"name": ""}},
-            "invalid3": "not_a_dict",
-        }
-
-        tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry=None,
-            direct_registry=direct_registry,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -2402,7 +1545,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -2423,7 +1565,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=extra_tools,
             strictify=False,
@@ -2460,7 +1601,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=builtin_registry,
             extra_tools=None,
             strictify=False,
@@ -2502,7 +1642,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=builtin_registry,
             extra_tools=None,
             strictify=False,
@@ -2532,7 +1671,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -2542,39 +1680,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
 
         assert "owui_only" in exec_reg
         assert exec_reg["owui_only"]["callable"] is owui_fn
-
-    def test_pick_executor_fallback_to_direct(self):
-        """Test that _pick_executor falls back to direct when no builtin/owui."""
-        async def direct_fn(**kwargs):
-            return "direct"
-
-        extra_tools = [
-            {"type": "function", "name": "direct_only", "description": "Extra only"},
-        ]
-        direct_registry = {
-            "direct_only::0::0": {
-                "spec": {"name": "direct_only", "description": "Direct"},
-                "callable": direct_fn,
-                "direct": True,
-            }
-        }
-
-        tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry=None,
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=extra_tools,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-
-        assert len(tools) >= 1
-        found_direct_callable = any(
-            cfg.get("callable") is direct_fn for cfg in exec_reg.values()
-        )
-        assert found_direct_callable
 
     def test_strictify_applied_to_tools(self):
         """Test that strictify is applied to tool parameters."""
@@ -2595,7 +1700,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=True,
@@ -2606,34 +1710,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         assert len(tools) == 1
         params = tools[0].get("parameters", {})
         assert params.get("additionalProperties") is False
-
-    def test_direct_registry_without_origin_key_uses_generated(self):
-        """Test that direct registry entries without origin_key get generated one."""
-        async def callable_fn(**kwargs):
-            return "result"
-
-        direct_registry = {
-            "tool": {
-                "spec": {"name": "my_tool", "description": "Tool"},
-                "callable": callable_fn,
-                "direct": True,
-                # No origin_key provided
-            }
-        }
-
-        tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry=None,
-            direct_registry=direct_registry,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-
-        assert len(tools) == 1
-        assert tools[0]["name"] == "my_tool"
 
     def test_owui_registry_without_origin_key_uses_generated(self):
         """Test that OWUI registry entries without origin_key get generated one."""
@@ -2652,7 +1728,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=None,
             owui_registry=owui_registry,
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -2681,7 +1756,6 @@ class TestBuildCollisionSafeToolSpecsAndRegistry:
         tools, exec_reg, origin_map = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=request_tools,
             owui_registry=None,
-            direct_registry=None,
             builtin_registry=builtin_registry,
             extra_tools=None,
             strictify=False,
@@ -3468,101 +2542,6 @@ import pytest
 
 
 @pytest.mark.asyncio
-async def test_collision_safe_tool_renaming_executes_both(pipe_instance_async):
-    from open_webui_openrouter_pipe.tools.tool_registry import _build_collision_safe_tool_specs_and_registry
-
-    async def builtin_search_web(**_kwargs: Any) -> str:
-        return "builtin"
-
-    async def direct_search_web(**_kwargs: Any) -> str:
-        return "direct"
-
-    request_tools = [
-        {
-            "type": "function",
-            "name": "search_web",
-            "description": "Search the web",
-            "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
-        }
-    ]
-
-    builtin_registry = {
-        "search_web": {
-            "spec": {
-                "name": "search_web",
-                "description": "builtin",
-                "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
-            },
-            "callable": builtin_search_web,
-        }
-    }
-
-    direct_registry = {
-        "search_web::0::0": {
-            "spec": {
-                "name": "search_web",
-                "description": "direct",
-                "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
-            },
-            "direct": True,
-            "origin_key": "search_web::0::0",
-            "callable": direct_search_web,
-        }
-    }
-
-    tools, exec_registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
-        request_tool_specs=request_tools,
-        owui_registry={},
-        direct_registry=direct_registry,
-        builtin_registry=builtin_registry,
-        extra_tools=[],
-        strictify=False,
-        owui_tool_passthrough=False,
-        logger=None,
-    )
-
-    assert exposed_to_origin["owui__search_web"] == "search_web"
-    assert exposed_to_origin["direct__search_web"] == "search_web"
-    assert {t["name"] for t in tools} == {"owui__search_web", "direct__search_web"}
-
-    loop = asyncio.get_running_loop()
-    context = create_tool_context(loop)
-    executor = pipe_instance_async._ensure_tool_executor()
-    worker = asyncio.create_task(executor._tool_worker_loop(context))
-    context.workers.append(worker)
-    token = pipe_instance_async._TOOL_CONTEXT.set(context)
-    try:
-        out1 = await executor._execute_function_calls(
-            [
-                {
-                    "type": "function_call",
-                    "call_id": "c1",
-                    "name": "owui__search_web",
-                    "arguments": '{"query":"x"}',
-                }
-            ],
-            exec_registry,
-        )
-        out2 = await executor._execute_function_calls(
-            [
-                {
-                    "type": "function_call",
-                    "call_id": "c2",
-                    "name": "direct__search_web",
-                    "arguments": '{"query":"x"}',
-                }
-            ],
-            exec_registry,
-        )
-    finally:
-        await context.queue.put(None)
-        await worker
-        pipe_instance_async._TOOL_CONTEXT.reset(token)
-    assert out1 and out1[0]["output"] == "builtin"
-    assert out2 and out2[0]["output"] == "direct"
-
-
-@pytest.mark.asyncio
 async def test_registry_tool_ids_tool_still_executes(pipe_instance_async):
     from open_webui_openrouter_pipe.tools.tool_registry import _build_collision_safe_tool_specs_and_registry
 
@@ -3583,7 +2562,6 @@ async def test_registry_tool_ids_tool_still_executes(pipe_instance_async):
     tools, exec_registry, _map = _build_collision_safe_tool_specs_and_registry(
         request_tool_specs=[],
         owui_registry=owui_registry,
-        direct_registry={},
         builtin_registry={},
         extra_tools=[],
         strictify=False,
@@ -3638,7 +2616,6 @@ async def test_only_an_mcp_tool_gets_arguments_its_root_schema_does_not_name(pip
                     "spec": {"name": "docs_get_page", "description": "Get a page", "parameters": any_of_root},
                 }
             },
-            direct_registry={},
             builtin_registry={},
             extra_tools=[],
             strictify=False,
@@ -4311,7 +3288,6 @@ def test_exec_registry_spec_keeps_prestrictify_required():
     tools, exec_reg, _ = _build_collision_safe_tool_specs_and_registry(
         request_tool_specs=None,
         owui_registry=registry,
-        direct_registry=None,
         builtin_registry=None,
         extra_tools=None,
         strictify=True,
@@ -4414,7 +3390,6 @@ async def test_open_webui_processes_a_tool_result_with_its_own_helper(pipe_insta
     from open_webui_openrouter_pipe.tools import tool_executor as te
 
     image = "data:image/png;base64,iVBORw0KGgo="
-    seen: dict[str, Any] = {}
 
     async def process(request, tool_function_name, tool_result, tool_type, metadata=None, user=None, truncate=True):
         return f"{tool_function_name}: Image file read successfully.", [{"type": "image", "url": tool_result}], []

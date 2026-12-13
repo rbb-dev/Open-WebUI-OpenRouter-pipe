@@ -49,7 +49,6 @@ def _build(tools_dict: dict[str, dict[str, Any]], *, passthrough: bool):
     return _build_collision_safe_tool_specs_and_registry(
         request_tool_specs=request_tools,
         owui_registry=tools_dict,
-        direct_registry=None,
         builtin_registry=None,
         extra_tools=None,
         strictify=False,
@@ -163,83 +162,11 @@ async def test_a_single_tool_whose_own_name_is_not_a_valid_function_name_is_offe
         assert await exec_registry[names[0]]["callable"]() == f"ran {name}"
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("passthrough", [False, True], ids=["pipeline", "open-webui"])
-async def test_a_tool_server_operation_whose_id_is_not_a_valid_function_name_is_offered_under_a_valid_one(passthrough):
-    spec = {"name": "users.list", "description": "List users", "parameters": {"type": "object", "properties": {}}}
-    direct = {"users.list": {"direct": True, "callable": _returns("listed users"), "spec": spec}}
-
-    tools, exec_registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
-        request_tool_specs=_chat_tools_to_responses_tools([{"type": "function", "function": spec}]),
-        owui_registry=None,
-        direct_registry=direct,
-        builtin_registry=None,
-        extra_tools=None,
-        strictify=False,
-        owui_tool_passthrough=passthrough,
-        logger=None,
-    )
-
-    names = [tool["name"] for tool in tools]
-    assert names and all(PROVIDER_FUNCTION_NAME.fullmatch(name) for name in names), names
-    assert {exposed_to_origin[name] for name in names} == {"users.list"}
-    if not passthrough:
-        assert {await exec_registry[name]["callable"]() for name in names} == {"listed users"}
-
-
 # --- building again from the pipe's own registry ----------------------------------------------------------------------
 
 
 def _no_parameters() -> dict[str, Any]:
     return {"type": "object", "properties": {}}
-
-
-OPEN_WEBUI_TOOLS_NAMED_LIKE_A_DIRECT_TOOL = [
-    pytest.param(
-        "ask_user",
-        {
-            "tool_id": "builtin:ask_user",
-            "type": "builtin",
-            "callable": _returns("open webui ask_user"),
-            "spec": {"name": "ask_user", "parameters": _no_parameters()},
-        },
-        id="builtin-ask-user",
-    ),
-    pytest.param(
-        "lookup",
-        {"tool_id": "local_lookup", "callable": _returns("open webui lookup"), "spec": {"name": "lookup", "parameters": _no_parameters()}},
-        id="local-tool",
-    ),
-]
-
-
-@pytest.mark.parametrize(("name", "open_webui_tool"), OPEN_WEBUI_TOOLS_NAMED_LIKE_A_DIRECT_TOOL)
-def test_building_again_from_the_pipes_own_registry_keeps_each_renamed_tools_origin(name, open_webui_tool):
-    # Internal Fusion hands the outer request's execution registry, keyed by the names the model saw, back to the
-    # builder for every panel member, together with the same direct tool servers.
-    direct = {
-        name: {"direct": True, "callable": _returns(f"direct {name}"), "spec": {"name": name, "parameters": _no_parameters()}}
-    }
-
-    def build(registry):
-        return _build_collision_safe_tool_specs_and_registry(
-            request_tool_specs=None,
-            owui_registry=registry,
-            direct_registry=direct,
-            builtin_registry=None,
-            extra_tools=None,
-            strictify=False,
-            owui_tool_passthrough=False,
-            logger=None,
-        )
-
-    _, outer_registry, _ = build({name: open_webui_tool})
-    assert name not in outer_registry, sorted(outer_registry)
-    _, inner_registry, inner_map = build(outer_registry)
-
-    assert inner_registry
-    assert {cfg["origin_name"] for cfg in inner_registry.values()} == {name}
-    assert {inner_map[exposed] for exposed in inner_registry} == {name}
 
 
 # --- the name Open WebUI stores for a call the pipe hands back --------------------------------------------------------
@@ -545,7 +472,6 @@ def _build_request_only(names, *, passthrough: bool):
             [{"type": "function", "function": spec} for spec in specs]
         ),
         owui_registry=None,
-        direct_registry=None,
         builtin_registry=None,
         extra_tools=None,
         strictify=False,

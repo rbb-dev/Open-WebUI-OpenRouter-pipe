@@ -833,7 +833,6 @@ async def _chat_path_error_card(pipe, status: int) -> str:
     pipe._artifact_store._db_fetch = AsyncMock(return_value=None)
     pipe._ensure_reasoning_config_manager()._apply_reasoning_preferences = Mock()
     pipe._ensure_reasoning_config_manager()._apply_gemini_thinking_config = Mock()
-    pipe._ensure_tool_executor()._build_direct_tool_server_registry = Mock(return_value={})
     pipe._ensure_reasoning_config_manager()._should_retry_without_reasoning = Mock(return_value=False)
     pipe._ensure_reasoning_config_manager()._should_retry_dropping_signed_reasoning = Mock(return_value=False)
 
@@ -1770,7 +1769,6 @@ async def _card_for_a_rejected_turn(monkeypatch, pipe_instance_async, status: in
     )
     pipe._ensure_reasoning_config_manager()._apply_reasoning_preferences = MagicMock()
     pipe._ensure_reasoning_config_manager()._apply_gemini_thinking_config = MagicMock()
-    pipe._ensure_tool_executor()._build_direct_tool_server_registry = MagicMock(return_value={})
     pipe._ensure_reasoning_config_manager()._should_retry_without_reasoning = MagicMock(return_value=False)
     pipe._ensure_reasoning_config_manager()._should_retry_dropping_signed_reasoning = MagicMock(return_value=False)
 

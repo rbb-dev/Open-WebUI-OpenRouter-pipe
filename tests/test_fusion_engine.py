@@ -178,7 +178,6 @@ class TestAggregateSources:
 
 def _prepare_pipe(pipe):
     pipe._artifact_store._db_fetch = AsyncMock(return_value=None)
-    pipe._ensure_tool_executor()._build_direct_tool_server_registry = Mock(return_value={})
 
 
 def _invocation(orchestrator, pipe, valves, *, messages=None, enforced=None, catalog=None):
@@ -895,33 +894,6 @@ class TestOwuiSurfaceInheritance:
         assert inner["variables"] == {"x": "1"}
         assert "chat_id" not in inner and "message_id" not in inner and "model" not in inner
 
-    @pytest.mark.asyncio
-    async def test_direct_tool_server_registry_engaged_for_members(
-        self, orchestrator_and_pipe, monkeypatch
-    ):
-        orchestrator, pipe = orchestrator_and_pipe
-        _prepare_pipe(pipe)
-        captured: list[dict] = []
-        monkeypatch.setattr(Pipe, "send_openrouter_streaming_request", _capture_stream(captured))
-        registry_calls: list[Any] = []
-        executor = pipe._ensure_tool_executor()
-
-        def spy_registry(*a, **k):
-            registry_calls.append((a, k))
-            return {}
-
-        executor._build_direct_tool_server_registry = spy_registry
-        inv = _invocation(orchestrator, pipe, Valves())
-        inv.metadata = {"chat_id": "c1", "tool_servers": [{"url": "http://srv"}]}
-        result = await run_fusion_member(
-            pipe, inv, model="a/b", messages=inv.messages, system_prompt="SP",
-            max_tool_calls=8, live_queue=None,
-            server_tools_config=({}, []),
-        )
-        assert result.failed is False
-        assert registry_calls, "direct tool-server registry was not engaged for the inner call"
-
-
 class TestInterruptionNoticeSuppression:
     @pytest.mark.asyncio
     async def test_inner_cut_stream_keeps_partial_without_notice(
@@ -1177,14 +1149,7 @@ def _panel_model_that_asks_the_user(captured: list[dict]):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("renamed", "outer_names_in_metadata"),
-    [(False, True), (True, False)],
-    ids=["keyed-as-open-webui-keys-it", "merged-back-from-open-webui-metadata"],
-)
-async def test_no_model_in_a_fusion_turn_is_offered_or_runs_open_webuis_ask_user(
-    orchestrator_and_pipe, monkeypatch, renamed, outer_names_in_metadata
-):
+async def test_no_model_in_a_fusion_turn_is_offered_or_runs_open_webuis_ask_user(orchestrator_and_pipe, monkeypatch):
     # Panel models run at the same time and the browser shows one ask_user dialog at a time, so no model inside a
     # Fusion turn is offered ask_user (the user's decision, 2026-09-15), nor Open WebUI's search_tools and call_tool,
     # whose descriptions describe a manifest and a dispatcher the member is never given (the user's decision,
@@ -1225,20 +1190,16 @@ async def test_no_model_in_a_fusion_turn_is_offered_or_runs_open_webuis_ask_user
                       "spec": {"name": "call_tool", "description": _OPEN_WEBUI_CALL_TOOL,
                                "parameters": no_parameters}},
     }
-    direct = {"ask_user": {"direct": True, "callable": lookup,
-                           "spec": {"name": "ask_user", "description": "A tool server's own ask_user",
-                                    "parameters": no_parameters}}} if renamed else None
     _, outer_registry, outer_names = _build_collision_safe_tool_specs_and_registry(
-        request_tool_specs=None, owui_registry=open_webui_tools, direct_registry=direct, builtin_registry=None,
+        request_tool_specs=None, owui_registry=open_webui_tools, builtin_registry=None,
         extra_tools=None, strictify=False, owui_tool_passthrough=False, logger=None,
     )
-    assert ("ask_user" in outer_registry) is not renamed, sorted(outer_registry)
+    assert "ask_user" in outer_registry, sorted(outer_registry)
 
     invocation = _invocation(orchestrator, pipe, Valves())
     invocation.tools = outer_registry
     invocation.metadata = {"chat_id": "outer-chat", "message_id": "outer-msg", "tools": open_webui_tools}
-    if outer_names_in_metadata:
-        invocation.metadata["_pipe_exposed_to_origin"] = outer_names
+    invocation.metadata["_pipe_exposed_to_origin"] = outer_names
     outer_context = _ToolExecutionContext(
         queue=asyncio.Queue(maxsize=50), per_request_semaphore=asyncio.Semaphore(5), global_semaphore=None,
         timeout=30.0, batch_timeout=60.0, idle_timeout=None, user_id="u1", event_emitter=None,
@@ -1265,7 +1226,6 @@ async def test_no_model_in_a_fusion_turn_is_offered_or_runs_open_webuis_ask_user
         assert _OPEN_WEBUI_SEARCH_TOOLS not in offered, offered
         assert _OPEN_WEBUI_CALL_TOOL not in offered, offered
         assert "Look it up" in offered, offered
-        assert ("A tool server's own ask_user" in offered) is renamed, offered
 
 
 _MARKER_ULID = "01ARZ3NDEKTSV4RRFFQ6"
@@ -1322,7 +1282,6 @@ async def test_the_tool_search_offer_filter_and_the_member_manifest_and_dispatch
         tools, exec_registry, exposed_to_origin = _build_collision_safe_tool_specs_and_registry(
             request_tool_specs=[dict(dispatcher_spec)],
             owui_registry={"big_tool": dict(deferred), "call_tool": dict(dispatcher)},
-            direct_registry=None,
             builtin_registry=None,
             extra_tools=None,
             strictify=False,
@@ -1369,7 +1328,7 @@ async def test_the_tool_search_offer_filter_and_the_member_manifest_and_dispatch
                                "parameters": no_parameters}},
     }
     _, outer_registry, _ = _build_collision_safe_tool_specs_and_registry(
-        request_tool_specs=None, owui_registry=copy.deepcopy(member_tools), direct_registry=None,
+        request_tool_specs=None, owui_registry=copy.deepcopy(member_tools),
         builtin_registry=None, extra_tools=None, strictify=False, owui_tool_passthrough=False, logger=None,
     )
     invocation = _invocation(

@@ -116,7 +116,6 @@ The suite is organized by subsystem. Common entry points:
 - `tests/test_request_identifiers.py`: `SEND_*` valves and OpenRouter identifier mapping.
 - `tests/test_session_logs.py`: encrypted session log storage skip rules and archive behavior.
 - `tests/test_tools.py`: tool execution, including the strict tool schema transformations.
-- `tests/test_direct_tool_servers.py`: Open WebUI Direct Tool Servers (Socket.IO `execute:tool`) wiring.
 - `tests/test_transform_messages.py`: history reconstruction/marker replay behavior.
 - `tests/test_concurrency_limits.py`, `tests/test_circuit_breaker.py`: admission controls (the request queue and semaphores) and the request, tool and database breakers.
 

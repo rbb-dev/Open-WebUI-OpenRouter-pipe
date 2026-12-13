@@ -150,12 +150,8 @@ def _bound_description_and_parameters(bound: dict[str, Any] | None) -> dict[str,
 def _tool_prefix_for_collision(source: str, tool_cfg: dict[str, Any] | None) -> str:
     if source == "owui_request_tools":
         return "owui__"
-    if source == "direct_tool_server":
-        return "direct__"
     if source == "extra_tools":
         return "extra__"
-    if tool_cfg and bool(tool_cfg.get("direct")):
-        return "direct__"
     return "tool__"
 
 
@@ -324,7 +320,6 @@ def _build_collision_safe_tool_specs_and_registry(
     *,
     request_tool_specs: list[dict[str, Any]] | None,
     owui_registry: dict[str, dict[str, Any]] | None,
-    direct_registry: dict[str, dict[str, Any]] | None,
     builtin_registry: dict[str, dict[str, Any]] | None,
     extra_tools: list[dict[str, Any]] | None,
     strictify: bool,
@@ -341,16 +336,12 @@ def _build_collision_safe_tool_specs_and_registry(
     request_tool_specs = request_tool_specs or []
     extra_tools = extra_tools or []
     owui_registry = owui_registry or {}
-    direct_registry = direct_registry or {}
     builtin_registry = builtin_registry or {}
     deferred_tool_names = deferred_tool_names or frozenset()
     offers_tools_it_does_not_run = owui_tool_passthrough or hand_every_call_back
 
     owui_entries: list[tuple[str, dict[str, Any]]] = [
         (key, entry) for key, entry in owui_registry.items() if isinstance(entry, dict)
-    ]
-    direct_entries: list[dict[str, Any]] = [
-        entry for entry in direct_registry.values() if isinstance(entry, dict)
     ]
     builtin_entries: list[dict[str, Any]] = [
         entry for entry in builtin_registry.values() if isinstance(entry, dict)
@@ -375,24 +366,15 @@ def _build_collision_safe_tool_specs_and_registry(
         if _name is not None:
             _owui_index.setdefault(_name, _e)
             _owui_name_counts[_name] = _owui_name_counts.get(_name, 0) + 1
-    _direct_index: dict[str, dict[str, Any]] = {}
-    for _e in direct_entries:
-        _name = _indexed_name(_e)
-        if _name is not None:
-            _direct_index.setdefault(_name, _e)
 
     def _pick_executor(name: str, *, prefer: str | None = None) -> dict[str, Any] | None:
         if prefer == "builtin" and name in _builtin_index:
             return _builtin_index[name]
         if prefer == "owui" and name in _owui_index:
             return _owui_index[name]
-        if prefer == "direct" and name in _direct_index:
-            return _direct_index[name]
         if name in _builtin_index:
             return _builtin_index[name]
-        if name in _owui_index:
-            return _owui_index[name]
-        return _direct_index.get(name)
+        return _owui_index.get(name)
 
     def _registry_tools_named(name: str) -> int:
         return _owui_name_counts.get(name, 0)
@@ -440,34 +422,6 @@ def _build_collision_safe_tool_specs_and_registry(
                 "tool_cfg": tool_cfg,
                 "handed_back": handed_back,
                 "origin_key": f"owui_request::{origin_name}",
-            }
-        )
-
-    carried_by_request = {id(c["tool_cfg"]) for c in candidates if c.get("tool_cfg") is not None}
-    carried_by_registry = {
-        str(entry.get("origin_name") or (entry.get("spec") or {}).get("name") or "")
-        for _, entry in owui_entries
-        if entry.get("direct") is True and callable(entry.get("callable"))
-    }
-    for tool_cfg in direct_entries:
-        if id(tool_cfg) in carried_by_request:
-            continue
-        spec = _responses_spec_from_owui_tool_cfg(tool_cfg, strictify=False)
-        if not spec:
-            continue
-        origin_name = spec["name"]
-        if origin_name in carried_by_registry:
-            continue
-        if (not offers_tools_it_does_not_run) and tool_cfg.get("callable") is None:
-            continue
-        candidates.append(
-            {
-                "origin_source": "direct_tool_server",
-                "origin_name": origin_name,
-                "spec": spec,
-                "tool_cfg": tool_cfg,
-                "handed_back": False,
-                "origin_key": str(tool_cfg.get("origin_key") or f"direct::{origin_name}::{id(tool_cfg)}"),
             }
         )
 
@@ -593,7 +547,7 @@ def _build_collision_safe_tool_specs_and_registry(
             exec_registry[exposed_name] = runner
         if hand_every_call_back or not isinstance(tool_cfg, dict) or tool_cfg.get("callable") is None:
             continue
-        if owui_tool_passthrough and (tool_cfg.get("direct") is True or is_owui_builtin(tool_cfg)):
+        if owui_tool_passthrough and is_owui_builtin(tool_cfg):
             log.debug("Skipping registry entry %s (Open WebUI runs this one).", exposed_name)
             exec_registry[exposed_name] = _owui_owned_entry(c["origin_source"], origin_name, exposed_name)
             continue
