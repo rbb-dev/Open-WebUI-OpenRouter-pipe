@@ -125,7 +125,6 @@ from .core.config import (
     Valves,
     _detect_runtime_pipe_id,
     _is_a_legal_referer_value,
-    _is_install_of,
     _select_openrouter_http_referer,
     parse_user_valves,
 )
@@ -466,14 +465,6 @@ class _LifecycleRegistry:
             ref = self._current.get(pipe_id)
             return ref() if ref else None
 
-    def pop_per_load_entries(self, pipe_id: str) -> list[Pipe]:
-        with self._lock:
-            keys = [
-                key for key in self._current if key != pipe_id and _is_install_of(key, pipe_id)
-            ]
-            refs = [self._current.pop(key) for key in keys]
-        return [previous for ref in refs if (previous := ref()) is not None]
-
     def adopt_from(self, previous: Any) -> None:
         carried = getattr(previous, "_current", None)
         if not isinstance(carried, dict):
@@ -709,7 +700,6 @@ _WEB_TOOLS_REPAIR_ABANDONED_LIMIT = 3
 _WEB_TOOLS_REPAIR_RETRY_FLOOR_S = 30.0
 _LEGACY_VIDEO_FILTER_ID = "openrouter_video_openrouter_video"
 _WARMUP_RETRY_SECONDS = 300.0
-_PER_LOAD_LEFTOVERS_RETRY_SECONDS = 300.0
 _REDIS_RETRY_SECONDS = 300.0
 _USER_VALVE_CACHE_MAX = 512
 _warned_user_valves: set[str] = set()
@@ -952,8 +942,6 @@ class Pipe:
         )
 
         self._stale_filter_ids_pruned = False
-        self._per_load_leftovers_removed = False
-        self._per_load_leftovers_retry_after = 0.0
         self._generation_complete_dispatched: set[str] = set()
         self._provider_routing_filters_installed = False
         self._provider_routing_rows_probed = False
@@ -996,9 +984,6 @@ class Pipe:
         )
         self._artifact_store._pipe_owned_row_reapers.append(
             self._session_log_manager.reap_staged_rows
-        )
-        self._artifact_store._pipe_owned_row_reapers.append(
-            self._artifact_store.reap_per_load_id_remnants
         )
         self._maybe_start_log_worker()
 
@@ -2056,34 +2041,6 @@ class Pipe:
                 raise
         return ok
 
-    async def _remove_per_load_leftovers(self, pass_cache: list) -> None:
-        try:
-            removed = await self._ensure_catalog_manager().remove_per_load_model_rows()
-            rows = await self._read_filter_rows(pass_cache)
-            unsettled: set[str] = set()
-            copies = await self._ensure_filter_manager().remove_per_load_duplicates(rows, unsettled)
-            if copies:
-                pass_cache.clear()
-            if removed or copies:
-                self.logger.info(
-                    "Removed %d model row(s) and %d filter copy(ies) written under an Open WebUI 0.12 "
-                    "per-load id.",
-                    removed,
-                    copies,
-                )
-            self._per_load_leftovers_removed = rows is not None and not unsettled
-        except Exception as exc:
-            level = warn_level(_warned_pipes_maintenance, f"per_load_rows:{type(exc).__name__}")
-            self.logger.log(
-                level,
-                "Startup removal of the model rows and filter copies written under an Open WebUI 0.12 "
-                "per-load id failed: %s",
-                exc,
-                exc_info=True,
-            )
-        if not self._per_load_leftovers_removed:
-            self._per_load_leftovers_retry_after = time.monotonic() + _PER_LOAD_LEFTOVERS_RETRY_SECONDS
-
     @timed
     async def pipes(self):
         self._active_pipes_calls += 1
@@ -2193,8 +2150,6 @@ class Pipe:
             level = warn_level(_warned_pipes_maintenance, f"catalog_cached:{type(refresh_error).__name__}")
             self.logger.log(level, "Serving %d cached OpenRouter model(s) due to refresh failure.", len(available_models))
         pass_cache: list = []
-        if not self._per_load_leftovers_removed and time.monotonic() >= self._per_load_leftovers_retry_after:
-            await self._remove_per_load_leftovers(pass_cache)
         switch_rows = await self._deactivate_switched_off_filters(pass_cache)
         if refresh_error and not available_models:
             return []
@@ -2987,22 +2942,20 @@ class Pipe:
         registry = _get_lifecycle_registry()
         try:
             predecessor = registry.swap_in(self)
-            left_under_per_load_ids = registry.pop_per_load_entries(self.id)
         except Exception:
             self.logger.warning("hot-reload: lifecycle registry swap_in failed", exc_info=True)
             return
-        for previous in (predecessor, *left_under_per_load_ids):
-            if previous is None:
-                continue
-            self.logger.info(
-                "hot-reload: sent close to predecessor (id=%s, predecessor_active_calls=%d)",
-                getattr(previous, "id", "?"),
-                getattr(previous, "_active_pipes_calls", -1),
-            )
-            try:
-                previous.close_when_idle()
-            except Exception:
-                self.logger.warning("hot-reload: predecessor close_when_idle failed", exc_info=True)
+        if predecessor is None:
+            return
+        self.logger.info(
+            "hot-reload: sent close to predecessor (id=%s, predecessor_active_calls=%d)",
+            getattr(predecessor, "id", "?"),
+            getattr(predecessor, "_active_pipes_calls", -1),
+        )
+        try:
+            predecessor.close_when_idle()
+        except Exception:
+            self.logger.warning("hot-reload: predecessor close_when_idle failed", exc_info=True)
 
     def _schedule_close(self) -> None:
         try:
@@ -5093,7 +5046,6 @@ class Pipe:
                     tool_type=tool_type,
                     raw_result=raw_result,
                     context=context,
-                    is_direct_tool=bool(item.tool_cfg.get("direct")),
                 )
                 pictures, files = await executor._tool_pictures_safe(files, context, tool_name=tool_name)
                 await executor._emit_terminal_events_safe(

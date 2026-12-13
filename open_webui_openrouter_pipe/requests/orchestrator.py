@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import inspect
 import json
 import logging
 from collections import OrderedDict
@@ -1559,21 +1558,6 @@ class RequestOrchestrator:
         request_pipe_meta = __metadata__.get(_PIPE_METADATA_KEY) if isinstance(__metadata__, dict) else None
         fusion_inner = bool(isinstance(request_pipe_meta, dict) and request_pipe_meta.get("fusion_inner"))
 
-        tools_registry = __tools__
-        tools_registry_failed = False
-        if inspect.isawaitable(tools_registry):
-            try:
-                tools_registry = await tools_registry
-            except Exception as exc:
-                self.logger.warning(
-                    "Tool registry unavailable; continuing without tools: %s",
-                    exc,
-                    exc_info=True,
-                )
-                tools_registry_failed = True
-                tools_registry = {}
-        __tools__ = tools_registry
-
         direct_registry: dict[str, dict[str, Any]] = {}
         try:
             direct_registry = self._pipe._ensure_tool_executor()._build_direct_tool_server_registry(
@@ -2379,13 +2363,6 @@ class RequestOrchestrator:
                     responses_body.model,
                     ", ".join(unsupported),
                 )
-
-        if tools_registry_failed:
-            await self._pipe._event_emitter_handler._emit_notification(
-                __event_emitter__,
-                "Tool registry unavailable; continuing without tools.",
-                level="warning",
-            )
 
         _advertised_names_for_replayed_calls(responses_body.input, exposed_to_origin)
         if SessionLogger.debug_enabled(self.logger):

@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
-import inspect
 import io
 import logging
 import mimetypes
@@ -796,24 +795,20 @@ async def _file_records_by_id(
     if Files is None or not ordered:
         return {}
     records: dict[str, Any] = {}
-    bulk = getattr(Files, "get_file_metadatas_by_ids", None)
     rows: Any = None
-    if callable(bulk):
-        try:
-            rows = bulk(list(ordered))
-            if inspect.isawaitable(rows):
-                rows = await rows
-        except Exception:
-            logger.log(
-                warn_level(_warned_reference_sizes, "bulk-metadata"),
-                "Bulk file-metadata lookup failed; falling back to per-id reads",
-                exc_info=True,
-            )
-            rows = None
-        for row in rows or []:
-            row_id = getattr(row, "id", None)
-            if isinstance(row_id, str) and row_id in ordered:
-                records[row_id] = row
+    try:
+        rows = await Files.get_file_metadatas_by_ids(list(ordered))
+    except Exception:
+        logger.log(
+            warn_level(_warned_reference_sizes, "bulk-metadata"),
+            "Bulk file-metadata lookup failed; falling back to per-id reads",
+            exc_info=True,
+        )
+        rows = None
+    for row in rows or []:
+        row_id = getattr(row, "id", None)
+        if isinstance(row_id, str) and row_id in ordered:
+            records[row_id] = row
     for file_id in ordered:
         if file_id in records or rows is not None:
             continue
@@ -1361,9 +1356,6 @@ class OwuiFileGateway:
             from open_webui.models.chats import Chats  # type: ignore[import-not-found]
         except Exception:
             self.logger.debug("Chat-link skipped: open_webui.models.chats unavailable", exc_info=True)
-            return False
-
-        if not hasattr(Chats, "insert_chat_files"):
             return False
 
         target = file_id.strip()

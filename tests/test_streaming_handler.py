@@ -8535,6 +8535,14 @@ class TestStreamingCoreAdditionalCoverage:
         message_rows: list[str] = []
 
         class _ChatMessageRows:
+            DB_TO_JSON_KEY_MAP = {
+                "parent_id": "parentId",
+                "model_id": "model",
+                "status_history": "statusHistory",
+                "context_summary": "contextSummary",
+                "created_at": "timestamp",
+            }
+
             @staticmethod
             async def get_message_by_id(composite_id):
                 message_rows.append(composite_id)

@@ -83,12 +83,8 @@ def _real_owui(*names: str) -> list[Any]:
 
 
 def _open_terminal_helpers() -> tuple[Any, Any, Any, str]:
-    middleware = (open_webui_package_dir() / "utils" / "middleware.py").read_text(encoding="utf-8")
-    if "def build_machine_file_tool_result(" in middleware:
-        return (*_real_owui("build_machine_file_tool_result", "machine_event_handler", "process_tool_result"),
-                "machine")
-    return (*_real_owui("build_terminal_file_tool_result", "terminal_event_handler", "process_tool_result"),
-            "terminal")
+    return (*_real_owui("build_machine_file_tool_result", "machine_event_handler", "process_tool_result"),
+            "machine")
 
 
 _DECLARED_ARGUMENTS: dict[str, dict[str, Any]] = {
@@ -269,13 +265,12 @@ sys.path[:0] = [__TESTS__, __ROOT__]
 import owui_stubs  # noqa: F401
 middleware = sys.modules["open_webui.utils.middleware"]
 helper_names = {
-    "0.13.5": ("machine_event_handler", "build_machine_file_tool_result"),
-    "0.13.4": ("terminal_event_handler", "build_terminal_file_tool_result"),
+    "0.14.0": ("machine_event_handler", "build_machine_file_tool_result"),
 }
 seen = {}
 tool_executor = None
 for release, (events_name, build_name) in helper_names.items():
-    for name in (*helper_names["0.13.5"], *helper_names["0.13.4"]):
+    for name in helper_names["0.14.0"]:
         if hasattr(middleware, name):
             delattr(middleware, name)
 
@@ -316,11 +311,8 @@ def helper_bindings_by_release() -> dict[str, list[bool]]:
     return json.loads(lines[-1].removeprefix("HELPER_NAMES:"))
 
 
-@pytest.mark.parametrize("release", ["0.13.5", "0.13.4"])
-def test_the_pipe_uses_open_webuis_open_terminal_helpers_under_the_names_the_release_gives_them(
-    helper_bindings_by_release, release
-):
-    assert helper_bindings_by_release[release] == [True, True]
+def test_the_pipe_uses_open_webuis_open_terminal_helpers_under_their_names(helper_bindings_by_release):
+    assert helper_bindings_by_release["0.14.0"] == [True, True]
 
 
 @pytest.mark.asyncio

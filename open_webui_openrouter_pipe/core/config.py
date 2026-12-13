@@ -993,15 +993,6 @@ def _pipe_id_from_module_name(module_name: str) -> str:
     return tail.group(1) if tail else candidate
 
 
-def _is_install_of(candidate: str, owner: str) -> bool:
-    if not candidate or not owner:
-        return False
-    if candidate == owner:
-        return True
-    tail = _FUNCTION_ID_TAIL_RE.fullmatch(candidate)
-    return tail is not None and tail.group(1) == owner
-
-
 def _detect_runtime_pipe_id(default: str, module_name: str) -> str:
     if isinstance(module_name, str) and module_name.startswith(_FUNCTION_MODULE_PREFIX):
         candidate = _pipe_id_from_module_name(module_name)
@@ -1758,14 +1749,14 @@ description="Enable SSRF (Server-Side Request Forgery) protection for remote URL
             "cannot pause it to ask. A Fusion member under 'ask' is offered none of Open WebUI's tools, streamed or "
             "not. With legacy function calling, no "
             "Open WebUI tool is offered. A model the catalogue rules out for tool use is sent none of the tools Open WebUI or this pipe added; a tool the request itself declared is the caller's and goes out as sent, with its `tool_choice` beside it. "
-            "With Open WebUI's Tool Search on, from 0.12.2 the pipe holds back the same tool definitions Open WebUI does, "
+            "With Open WebUI's Tool Search on, the pipe holds back the same tool definitions Open WebUI does, "
             "in either mode, and resolves and runs a `call_tool` call on a round it runs itself."
         ),
     )
     SHOW_TOOL_CARDS: bool = Field(
         default=True,
         title="Show tool execution cards",
-        description="Show each tool the model uses as a collapsible card in the chat, with its name, arguments and result, as Open WebUI does for the tools it runs itself. As in Open WebUI's own tool loop, a picture a tool returns as image data goes only to the model; a picture Open WebUI has stored as a file, such as an MCP tool's, goes to the model and the chat, as Open WebUI does; other files go only to the chat. When off, the tools this pipe runs and OpenRouter's server tools get no card, except that a file the model shows in its reply keeps its card: one attached to the chat or kept in a knowledge base whatever the person's terminal-file setting (Machine File Display in Open WebUI 0.13.5, Terminal File Display before) is, and one from Open Terminal for a person whose Open WebUI shows terminal files inline, while for everyone else that Open Terminal file opens in the preview panel. On later turns the model still learns which tools it used, for as many earlier turns as `TOOL_TURNS_TO_REMEMBER` keeps and for the built-in ask_user questions of every earlier turn, except in a temporary chat and in a turn answered on a realtime voice call, for which the pipe keeps nothing; after Stop, it learns of the calls before the first one still running if the reply was streamed, and of none if it was not. Open WebUI draws its own cards for the calls it runs, which now means a streamed reply in a chat in Open-WebUI mode and calls approved under 'ask'. With tool cards on, a call the loop cut off at `MAX_FUNCTION_CALL_LOOPS` is shown as a card marked failed, so a round that never ran is visible rather than missing.",
+        description="Show each tool the model uses as a collapsible card in the chat, with its name, arguments and result, as Open WebUI does for the tools it runs itself. As in Open WebUI's own tool loop, a picture a tool returns as image data goes only to the model; a picture Open WebUI has stored as a file, such as an MCP tool's, goes to the model and the chat, as Open WebUI does; other files go only to the chat. When off, the tools this pipe runs and OpenRouter's server tools get no card, except that a file the model shows in its reply keeps its card: one attached to the chat or kept in a knowledge base whatever the person's terminal-file setting (Machine File Display) is, and one from Open Terminal for a person whose Open WebUI shows terminal files inline, while for everyone else that Open Terminal file opens in the preview panel. On later turns the model still learns which tools it used, for as many earlier turns as `TOOL_TURNS_TO_REMEMBER` keeps and for the built-in ask_user questions of every earlier turn, except in a temporary chat and in a turn answered on a realtime voice call, for which the pipe keeps nothing; after Stop, it learns of the calls before the first one still running if the reply was streamed, and of none if it was not. Open WebUI draws its own cards for the calls it runs, which now means a streamed reply in a chat in Open-WebUI mode and calls approved under 'ask'. With tool cards on, a call the loop cut off at `MAX_FUNCTION_CALL_LOOPS` is shown as a card marked failed, so a round that never ran is visible rather than missing.",
     )
     PERSIST_TOOL_RESULTS: bool = Field(
         default=False,
@@ -3715,7 +3706,7 @@ class UserValves(BaseModel):
     SHOW_TOOL_CARDS: bool = Field(
         default=True,
         title="Show tool execution cards",
-        description="Show each tool the AI uses as a card in the chat. When off, no card appears, except for a file the AI shows in its reply: one attached to the chat or kept in a knowledge base keeps its card whatever Open WebUI's terminal-file setting (Machine File Display in Open WebUI 0.13.5, Terminal File Display before) is, and one from Open Terminal keeps its card while Open WebUI is set to show terminal files inline; when it is not, an Open Terminal file the AI asks to show inline opens in the preview panel. The AI still remembers which tools it used, for as many earlier turns as Tool turns to remember keeps and for the questions it asked you through ask_user in every earlier turn, except in a temporary chat and in a turn answered on a realtime voice call, where nothing is kept; after Stop, it remembers the calls before the first one still running if the reply was streamed, and none if it was not. Open WebUI draws its own cards for the calls it runs, which now means a streamed reply in a chat in Open-WebUI mode and calls approved under 'ask'. With tool cards on, a call the loop cut off at `MAX_FUNCTION_CALL_LOOPS` is shown as a card marked failed, so a round that never ran is visible rather than missing.",
+        description="Show each tool the AI uses as a card in the chat. When off, no card appears, except for a file the AI shows in its reply: one attached to the chat or kept in a knowledge base keeps its card whatever Open WebUI's terminal-file setting (Machine File Display) is, and one from Open Terminal keeps its card while Open WebUI is set to show terminal files inline; when it is not, an Open Terminal file the AI asks to show inline opens in the preview panel. The AI still remembers which tools it used, for as many earlier turns as Tool turns to remember keeps and for the questions it asked you through ask_user in every earlier turn, except in a temporary chat and in a turn answered on a realtime voice call, where nothing is kept; after Stop, it remembers the calls before the first one still running if the reply was streamed, and none if it was not. Open WebUI draws its own cards for the calls it runs, which now means a streamed reply in a chat in Open-WebUI mode and calls approved under 'ask'. With tool cards on, a call the loop cut off at `MAX_FUNCTION_CALL_LOOPS` is shown as a card marked failed, so a round that never ran is visible rather than missing.",
     )
     REQUEST_ZDR: bool = Field(
         default=False,

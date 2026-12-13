@@ -510,7 +510,7 @@ def _install_open_webui_stubs() -> None:
             "choices": [{"index": 0, "logprobs": None, "finish_reason": None}],
         }
 
-    def _openai_chat_chunk_message_template(
+    def _chat_completion_chunk_template(
         model: str,
         content: str | None = None,
         _reasoning_unused: str | None = None,
@@ -559,7 +559,7 @@ def _install_open_webui_stubs() -> None:
     misc_mod.run_in_threadpool = _run_in_threadpool
     misc_mod.sanitize_text_for_db = _sanitize_text_for_db
     misc_mod.sanitize_data_for_db = _sanitize_data_for_db
-    misc_mod.openai_chat_chunk_message_template = _openai_chat_chunk_message_template
+    misc_mod.chat_completion_chunk_template = _chat_completion_chunk_template
     utils_pkg.misc = misc_mod
 
     middleware_mod = cast(Any, _ensure_module("open_webui.utils.middleware"))
@@ -713,11 +713,11 @@ def _install_open_webui_stubs() -> None:
 
     middleware_mod.apply_source_context_to_messages = _apply_source_context_to_messages
     middleware_mod.get_citation_source_from_tool_result = _get_citation_source_from_tool_result
-    def _build_terminal_file_tool_result(tool_function_name='', tool_function_params=None, tool_result=None,
+    def _build_machine_file_tool_result(tool_function_name='', tool_function_params=None, tool_result=None,
                                          tool=None, metadata=None):
         return None
 
-    async def _terminal_event_handler(tool_function_name='', tool_function_params=None, tool_result=None,
+    async def _machine_event_handler(tool_function_name='', tool_function_params=None, tool_result=None,
                                       event_emitter=None):
         return None
 
@@ -766,8 +766,8 @@ def _install_open_webui_stubs() -> None:
 
     middleware_mod._is_tool_result_error = _is_tool_result_error
     middleware_mod.process_tool_result = _process_tool_result
-    middleware_mod.build_terminal_file_tool_result = _build_terminal_file_tool_result
-    middleware_mod.terminal_event_handler = _terminal_event_handler
+    middleware_mod.build_machine_file_tool_result = _build_machine_file_tool_result
+    middleware_mod.machine_event_handler = _machine_event_handler
     utils_pkg.middleware = middleware_mod
 
     # Open WebUI 0.12.0 `utils/ask_user.py`, copied verbatim: the pipe asks it how long an

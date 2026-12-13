@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Any, cast
+from typing import Any
 
 from ..core.warn_latch import warn_level
 from .owui_files import is_linkable_chat
@@ -33,6 +33,7 @@ async def _narrow_message(chat_id: str, message_id: str) -> dict[str, Any] | Non
         from open_webui.models.chat_messages import ChatMessages
 
         read_row = ChatMessages.get_message_by_id
+        renames = ChatMessages.DB_TO_JSON_KEY_MAP
     except (ImportError, AttributeError):
         return None
     try:
@@ -49,7 +50,6 @@ async def _narrow_message(chat_id: str, message_id: str) -> dict[str, Any] | Non
         return None
     if row is None or getattr(row, "chat_id", None) != chat_id:
         return None
-    renames = getattr(ChatMessages, "DB_TO_JSON_KEY_MAP", None) or {}
     return {
         renames.get(column, column): value
         for column, value in row.model_dump().items()
@@ -93,10 +93,7 @@ def _owui_queued_check() -> Callable[[str, str], Awaitable[Any]] | None:
         from open_webui.models.chat_messages import ChatMessages
     except ImportError:
         return None
-    check = getattr(ChatMessages, "has_queued_message", None)
-    if not callable(check):
-        return None
-    return cast(Callable[[str, str], Awaitable[Any]], check)
+    return ChatMessages.has_queued_message
 
 
 async def user_message_waiting(chat_id: Any, message_id: Any) -> bool:

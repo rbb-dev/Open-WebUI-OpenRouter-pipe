@@ -152,8 +152,6 @@ def open_webui_stream_content(form_data: dict[str, Any], pipe_call: Any, params:
         and node.name in (
             "chat_completion_template",
             "chat_completion_chunk_template",
-            "openai_chat_message_template",
-            "openai_chat_chunk_message_template",
         )
     ]
     namespace: dict[str, Any] = {

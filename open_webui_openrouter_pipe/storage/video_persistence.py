@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 from ..core.utils import _await_if_needed, _iter_kind_marker_spans
 from .owui_chats import read_chat_message
@@ -39,8 +39,6 @@ class VideoPersistence:
             from open_webui.models.chats import Chats  # type: ignore[import-not-found]
         except Exception:
             self.logger.debug("Open WebUI chats model unavailable", exc_info=True)
-            return None
-        if not callable(getattr(Chats, "get_message_by_id_and_message_id", None)):
             return None
         try:
             return await read_chat_message(
@@ -105,11 +103,8 @@ class VideoPersistence:
         except Exception:
             self.logger.debug("Open WebUI messages model unavailable", exc_info=True)
             return None
-        getter = cast(Any, getattr(Messages, "get_message_by_id", None))
-        if not callable(getter):
-            return None
         try:
-            message = await _await_if_needed(getter(message_id))
+            message = await Messages.get_message_by_id(message_id)
         except Exception:
             self.logger.debug(
                 "Could not load channel message %s of %s", message_id, chat_id, exc_info=True

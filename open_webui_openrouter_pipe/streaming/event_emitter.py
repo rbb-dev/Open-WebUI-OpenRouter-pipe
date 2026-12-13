@@ -79,14 +79,9 @@ def _stub_chat_chunk_template(
 
 def _owui_chunk_template() -> Callable[..., dict[str, Any]]:
     try:
-        try:
-            from open_webui.utils.misc import (
-                chat_completion_chunk_template as template,  # type: ignore[import-not-found]
-            )
-        except ImportError:
-            from open_webui.utils.misc import (
-                openai_chat_chunk_message_template as template,  # type: ignore[import-not-found]
-            )
+        from open_webui.utils.misc import (
+            chat_completion_chunk_template as template,  # type: ignore[import-not-found]
+        )
     except ImportError:
         return _stub_chat_chunk_template
     except Exception:

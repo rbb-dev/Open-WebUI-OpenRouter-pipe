@@ -4,7 +4,6 @@ import asyncio
 import base64
 import binascii
 import contextlib
-import inspect
 import json
 import logging
 import mimetypes
@@ -54,14 +53,9 @@ if TYPE_CHECKING:
 from ..streaming.event_emitter import EventEmitter
 
 try:
-    try:
-        from open_webui.utils.middleware import (
-            machine_event_handler as _owui_terminal_event_handler,  # type: ignore[import-not-found]
-        )
-    except ImportError:
-        from open_webui.utils.middleware import (
-            terminal_event_handler as _owui_terminal_event_handler,  # type: ignore[import-not-found]
-        )
+    from open_webui.utils.middleware import (
+        machine_event_handler as _owui_terminal_event_handler,  # type: ignore[import-not-found]
+    )
 except ImportError:
     _owui_terminal_event_handler = None  # type: ignore[assignment]
 except Exception:
@@ -87,14 +81,9 @@ except Exception:
     _owui_store_tool_result_image = None  # type: ignore[assignment]
 
 try:
-    try:
-        from open_webui.utils.middleware import (
-            build_machine_file_tool_result as _owui_build_terminal_file_tool_result,  # type: ignore[import-not-found]
-        )
-    except ImportError:
-        from open_webui.utils.middleware import (
-            build_terminal_file_tool_result as _owui_build_terminal_file_tool_result,  # type: ignore[import-not-found]
-        )
+    from open_webui.utils.middleware import (
+        build_machine_file_tool_result as _owui_build_terminal_file_tool_result,  # type: ignore[import-not-found]
+    )
 except ImportError:
     _owui_build_terminal_file_tool_result = None  # type: ignore[assignment]
 except Exception:
@@ -296,16 +285,6 @@ async def _read_user_row(context: _ToolExecutionContext) -> Any:
         if user_id:
             user_obj = await _Users.get_user_by_id(user_id)
     return user_obj
-
-
-def _owui_takes_keyword(fn: Any, name: str) -> bool:
-    try:
-        parameters = inspect.signature(fn).parameters
-    except (TypeError, ValueError):
-        return True
-    return name in parameters or any(
-        parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
-    )
 
 
 async def _resolved_user_obj(context: _ToolExecutionContext) -> Any:
@@ -635,8 +614,6 @@ class ToolExecutor:
         tool_type: str,
         raw_result: Any,
         context: _ToolExecutionContext | None,
-        *,
-        is_direct_tool: bool = False,
     ) -> tuple[str, list[dict[str, Any]], list[str]]:
         timing_mark(f"process_result:{tool_name}")
         files: list[dict[str, Any]] = []
@@ -646,17 +623,11 @@ class ToolExecutor:
             if _owui_process_tool_result is not None and context is not None:
                 try:
                     user_obj = await _resolved_user_obj(context)
-                    direct_flag = (
-                        {"direct_tool": is_direct_tool}
-                        if _owui_takes_keyword(_owui_process_tool_result, "direct_tool")
-                        else {}
-                    )
                     processed_result, files, embeds = await _owui_process_tool_result(
                         request=context.request,
                         tool_function_name=tool_name,
                         tool_result=raw_result,
                         tool_type=tool_type,
-                        **direct_flag,
                         metadata=(
                             {**(context.metadata or {}), "chat_id": None, "message_id": None, "session_id": None}
                             if context.fusion_inner

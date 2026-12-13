@@ -88,10 +88,7 @@ def _sentinel_nodes(hosts_csv: str | None, port: str | int | None) -> list[tuple
 
 def _sentinel_kwargs(url: str) -> dict[str, Any] | None:
     if _owui_redis is not None:
-        builder = getattr(_owui_redis, "build_sentinel_kwargs", None)
-        if builder is not None:
-            return builder(url, {})
-        return None
+        return _owui_redis.build_sentinel_kwargs(url, {})
     return _replica_build_sentinel_kwargs(url)
 
 

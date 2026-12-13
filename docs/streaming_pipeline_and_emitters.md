@@ -245,7 +245,7 @@ them (`/responses` carries them on the part, the pipe's own `/chat/completions` 
 is the order the live path already renders them in. The list is the provider's own: no type filter, no url
 normalisation, no rewrite into the pipe's `source`/`document`/`metadata` citation shape. A history message that
 carries an `annotations` list anyway, one an earlier version stored or one a client sent, has it attached to the
-replayed assistant item. Open WebUI 0.12 neither writes nor reads the field — `MESSAGE_REPLAY_KEYS` excludes
+replayed assistant item. Open WebUI neither writes nor reads the field — `MESSAGE_REPLAY_KEYS` excludes
 it, and its own citation emitter reads the annotation off a response event's content part rather than off the
 record.
 
