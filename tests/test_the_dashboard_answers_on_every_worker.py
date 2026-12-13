@@ -92,6 +92,13 @@ class _OpenWebUIRedis:
         return sum(1 for key in keys if bucket.pop(key, None) is not None)
 
 
+def _async_session_pool(lookup):
+    async def get_user_id_from_session_pool(sid):
+        return lookup(sid)
+
+    return get_user_id_from_session_pool
+
+
 def _socket_layer(monkeypatch, **attrs):
     sio = Mock()
     sio.on = Mock()
@@ -102,6 +109,8 @@ def _socket_layer(monkeypatch, **attrs):
     sio.save_session = AsyncMock()
     main = types.ModuleType("open_webui.socket.main")
     for key, value in {"sio": sio, "get_session_ids_from_room": lambda room: [], **attrs}.items():
+        if key == "get_user_id_from_session_pool":
+            value = _async_session_pool(value)
         setattr(main, key, value)
     monkeypatch.setitem(sys.modules, "open_webui.socket", types.ModuleType("open_webui.socket"))
     monkeypatch.setitem(sys.modules, "open_webui.socket.main", main)

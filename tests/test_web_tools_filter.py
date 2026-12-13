@@ -84,7 +84,7 @@ def test_web_search_max_characters_emitted_in_server_tools():
     f = module.Filter()
     f.valves.WEB_SEARCH_MAX_CHARACTERS = 5000
     meta: dict = {}
-    f.inlet({}, __metadata__=meta, __user__={"valves": module.Filter.UserValves()})
+    asyncio.run(f.inlet({}, __metadata__=meta, __user__={"valves": module.Filter.UserValves()}))
     ws = meta["openrouter_pipe"]["server_tools"]["web_search"]
     assert ws["max_characters"] == 5000
 
@@ -94,7 +94,7 @@ def test_web_search_max_characters_omitted_when_zero():
     module = _embedded_module()
     f = module.Filter()
     meta: dict = {}
-    f.inlet({}, __metadata__=meta, __user__={"valves": module.Filter.UserValves()})
+    asyncio.run(f.inlet({}, __metadata__=meta, __user__={"valves": module.Filter.UserValves()}))
     ws = meta["openrouter_pipe"]["server_tools"]["web_search"]
     assert "max_characters" not in ws
 
@@ -108,7 +108,7 @@ def test_no_server_tools_written_when_all_toggles_off():
     module = _embedded_module()
     user_valves = module.Filter.UserValves(WEB_SEARCH=False, WEB_FETCH=False, DATETIME=False)
     meta: dict = {}
-    module.Filter().inlet({}, __metadata__=meta, __user__={"valves": user_valves})
+    asyncio.run(module.Filter().inlet({}, __metadata__=meta, __user__={"valves": user_valves}))
     assert not meta.get("openrouter_pipe", {}).get("server_tools")
 
 
@@ -118,7 +118,7 @@ def test_advisor_toggle_emits_advisor_server_tool():
     f.valves.ADVISOR_MODEL = "~anthropic/claude-opus-latest"
     user_valves = module.Filter.UserValves(WEB_SEARCH=False, DATETIME=False, ADVISOR=True)
     meta: dict = {}
-    f.inlet({}, __metadata__=meta, __user__={"valves": user_valves})
+    asyncio.run(f.inlet({}, __metadata__=meta, __user__={"valves": user_valves}))
     st = meta["openrouter_pipe"]["server_tools"]
     assert st["advisor"] == {"model": "~anthropic/claude-opus-latest"}
 
@@ -129,7 +129,7 @@ def test_advisor_without_model_emits_empty_params():
     f = module.Filter()
     user_valves = module.Filter.UserValves(WEB_SEARCH=False, DATETIME=False, ADVISOR=True)
     meta: dict = {}
-    f.inlet({}, __metadata__=meta, __user__={"valves": user_valves})
+    asyncio.run(f.inlet({}, __metadata__=meta, __user__={"valves": user_valves}))
     assert meta["openrouter_pipe"]["server_tools"]["advisor"] == {}
 
 
@@ -139,7 +139,7 @@ def test_subagent_toggle_emits_subagent_server_tool():
     f.valves.SUBAGENT_MODEL = "~anthropic/claude-haiku-latest"
     user_valves = module.Filter.UserValves(WEB_SEARCH=False, DATETIME=False, SUBAGENT=True)
     meta: dict = {}
-    f.inlet({}, __metadata__=meta, __user__={"valves": user_valves})
+    asyncio.run(f.inlet({}, __metadata__=meta, __user__={"valves": user_valves}))
     st = meta["openrouter_pipe"]["server_tools"]
     assert st["subagent"] == {"model": "~anthropic/claude-haiku-latest"}
 
@@ -149,7 +149,7 @@ def test_search_models_toggle_emits_chat_search_models():
     f = module.Filter()
     user_valves = module.Filter.UserValves(WEB_SEARCH=False, DATETIME=False, SEARCH_MODELS=True)
     meta: dict = {}
-    f.inlet({}, __metadata__=meta, __user__={"valves": user_valves})
+    asyncio.run(f.inlet({}, __metadata__=meta, __user__={"valves": user_valves}))
     assert meta["openrouter_pipe"]["server_tools"]["chat_search_models"] == {}
 
 
@@ -159,7 +159,7 @@ def test_cost_guard_writes_stop_server_tools_when():
     f.valves.SERVER_TOOLS_MAX_COST_USD = 0.5
     user_valves = module.Filter.UserValves(WEB_SEARCH=False, DATETIME=False, ADVISOR=True)
     meta: dict = {}
-    f.inlet({}, __metadata__=meta, __user__={"valves": user_valves})
+    asyncio.run(f.inlet({}, __metadata__=meta, __user__={"valves": user_valves}))
     assert meta["openrouter_pipe"]["stop_server_tools_when"] == [
         {"type": "max_cost", "max_cost_in_dollars": 0.5}
     ]
@@ -170,7 +170,7 @@ def test_cost_guard_absent_when_unset():
     f = module.Filter()
     user_valves = module.Filter.UserValves(WEB_SEARCH=False, DATETIME=False, ADVISOR=True)
     meta: dict = {}
-    f.inlet({}, __metadata__=meta, __user__={"valves": user_valves})
+    asyncio.run(f.inlet({}, __metadata__=meta, __user__={"valves": user_valves}))
     assert "stop_server_tools_when" not in meta.get("openrouter_pipe", {})
 
 

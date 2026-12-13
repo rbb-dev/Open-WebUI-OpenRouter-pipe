@@ -3556,7 +3556,7 @@ async def test_a_routers_plugin_entry_and_candidates_reach_the_dispatched_payloa
     _source, router = _render("nvidia/switchyard", "switchyard-router", "NVIDIA: Switchyard")
     filter_instance = router.Filter()
     filter_instance.valves = router.Filter.Valves(ALGORITHM="passthrough", MODELS="acme/one, acme/two")
-    filtered = filter_instance.inlet({"model": SWITCHYARD_MODEL, "messages": []}, __user__=None)
+    filtered = await filter_instance.inlet({"model": SWITCHYARD_MODEL, "messages": []}, __user__=None)
 
     sent = await _sent(
         "nvidia/switchyard",

@@ -210,7 +210,7 @@ __KEEP_WHAT_STILL_FITS__
                 return self.UserValves.model_validate(raw)
         return self.UserValves()
 
-    def inlet(
+    async def inlet(
         self,
         body: dict,
         __metadata__: dict | None = None,

@@ -91,7 +91,7 @@ async def test_every_published_value_reaches_the_wire(path):
     for cname in controls:
         for value in _choices(uv_cls, cname):
             uv = uv_cls(**{cname: value})
-            body = F.inlet({"model": model_id.replace("/", ".")}, {}, {"valves": uv})
+            body = await F.inlet({"model": model_id.replace("/", ".")}, {}, {"valves": uv})
             cfg = dict(body.get("image_config") or {})
             adapter = _adapter(_KeyPipe("sk-x"))
             _seed_contract(adapter, model_id, records, at=_t.monotonic())

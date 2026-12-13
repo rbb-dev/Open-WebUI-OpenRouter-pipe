@@ -8,6 +8,7 @@ to ensure we test the ACTUAL code that gets deployed, not static backup copies.
 # pyright: reportArgumentType=false, reportOptionalSubscript=false, reportOperatorIssue=false, reportAttributeAccessIssue=false, reportOptionalMemberAccess=false, reportOptionalCall=false, reportRedeclaration=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportSelfClsParameterName=false, reportCallIssue=false, reportOptionalIterable=false
 from __future__ import annotations
 
+import asyncio
 from tests.media_slots import inlined_file
 import contextlib
 import inspect
@@ -274,7 +275,7 @@ def test_model_caps_with_non_dict():
 def test_inlet_returns_body_if_not_dict():
     """Test inlet returns body unchanged if not a dict."""
     filt = Filter()
-    result = filt.inlet("not a dict")
+    result = asyncio.run(filt.inlet("not a dict"))
     assert result == "not a dict"
 
 
@@ -282,7 +283,7 @@ def test_inlet_returns_body_if_metadata_not_dict():
     """Test inlet returns body unchanged if metadata is not dict."""
     filt = Filter()
     body = {"files": []}
-    result = filt.inlet(body, __metadata__="not a dict")
+    result = asyncio.run(filt.inlet(body, __metadata__="not a dict"))
     assert result == body
 
 
@@ -291,7 +292,7 @@ def test_inlet_returns_body_if_no_files():
     filt = Filter()
     body = {"messages": []}
     metadata = {}
-    result = filt.inlet(body, __metadata__=metadata)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata))
     assert result == body
 
 
@@ -300,7 +301,7 @@ def test_inlet_returns_body_if_files_empty():
     filt = Filter()
     body = {"files": []}
     metadata = {}
-    result = filt.inlet(body, __metadata__=metadata)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata))
     assert result == body
 
 
@@ -333,7 +334,7 @@ def test_inlet_diverts_files_when_enabled():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Files should be removed from body
     assert result["files"] == []
@@ -370,7 +371,7 @@ def test_inlet_records_pdf_parser_for_diverted_pdfs():
         }
     }
 
-    filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     pipe_meta = metadata.get("openrouter_pipe", {})
     direct_uploads = pipe_meta.get("direct_uploads", {})
@@ -403,7 +404,7 @@ def test_inlet_retains_files_when_user_valve_disabled():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Files should remain in body
     assert len(result["files"]) == 1
@@ -435,7 +436,7 @@ def test_inlet_retains_files_when_model_lacks_capability():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Files should remain in body
     assert len(result["files"]) == 1
@@ -472,7 +473,7 @@ def test_inlet_retains_files_with_unsupported_mime():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     assert len(result["files"]) == 1
 
@@ -506,7 +507,7 @@ def test_inlet_diverts_audio_when_enabled():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Audio should be removed from body
     assert result["files"] == []
@@ -546,7 +547,7 @@ def test_inlet_retains_audio_when_format_not_allowed():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     assert len(result["files"]) == 1
 
@@ -580,7 +581,7 @@ def test_inlet_diverts_video_when_enabled():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Video should be removed from body
     assert result["files"] == []
@@ -617,7 +618,7 @@ def test_inlet_retains_video_with_unsupported_mime():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     assert len(result["files"]) == 1
 
@@ -652,7 +653,7 @@ def test_inlet_skips_legacy_files():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Legacy files should remain
     assert len(result["files"]) == 1
@@ -684,7 +685,7 @@ def test_inlet_skips_non_file_type():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Non-file type should remain
     assert len(result["files"]) == 1
@@ -723,7 +724,7 @@ def test_inlet_skips_items_without_valid_id():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     assert len(result["files"]) == 2
 
@@ -738,7 +739,7 @@ def test_inlet_handles_non_dict_items_in_files():
     user = {"valves": Filter.UserValves(DIRECT_FILES=True)}
     model = {}
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Non-dict items should remain
     assert len(result["files"]) == 3
@@ -761,7 +762,7 @@ def test_inlet_handles_user_not_dict():
     metadata = {}
 
     # __user__ is not a dict
-    result = filt.inlet(body, __metadata__=metadata, __user__="not a dict", __model__={})
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__="not a dict", __model__={}))
 
     assert "files" in result
 
@@ -783,7 +784,7 @@ def test_inlet_handles_user_valves_not_basemodel():
     metadata = {}
     user = {"valves": "not a BaseModel"}
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__={})
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__={}))
 
     # Should use default UserValves
     assert "files" in result
@@ -822,7 +823,7 @@ def test_inlet_updates_metadata_files():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     assert len(result["files"]) == 1
     assert len(metadata["files"]) == 1
@@ -862,7 +863,7 @@ def test_inlet_merges_existing_direct_uploads():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     direct_uploads = metadata["openrouter_pipe"]["direct_uploads"]
     assert len(direct_uploads["files"]) == 2
@@ -901,7 +902,7 @@ def test_inlet_deduplicates_by_id():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     direct_uploads = metadata["openrouter_pipe"]["direct_uploads"]
     assert len(direct_uploads["files"]) == 1
@@ -942,7 +943,7 @@ def test_inlet_persists_responses_audio_format_allowlist():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Should persist the allowlist
     direct_uploads = metadata["openrouter_pipe"]["direct_uploads"]
@@ -990,7 +991,7 @@ def test_inlet_retains_audio_when_user_valve_disabled():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Audio should remain in body
     assert len(result["files"]) == 1
@@ -1022,7 +1023,7 @@ def test_inlet_retains_audio_when_model_lacks_capability():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Audio should remain
     assert len(result["files"]) == 1
@@ -1060,7 +1061,7 @@ def test_inlet_retains_audio_with_unsupported_mime():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     assert len(result["files"]) == 1
 
@@ -1091,7 +1092,7 @@ def test_inlet_retains_video_when_user_valve_disabled():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Video should remain in body
     assert len(result["files"]) == 1
@@ -1123,7 +1124,7 @@ def test_inlet_retains_video_when_model_lacks_capability():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Video should remain
     assert len(result["files"]) == 1
@@ -1165,7 +1166,7 @@ def test_inlet_merges_existing_warnings():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Both warnings should be present
     warnings = metadata["openrouter_pipe"]["direct_uploads_warnings"]
@@ -1203,7 +1204,7 @@ def test_inlet_deduplicates_warnings():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     warnings = metadata["openrouter_pipe"]["direct_uploads_warnings"]
     assert len(warnings) == 1
@@ -1245,7 +1246,7 @@ async def test_filter_integration_with_pipe_direct_uploads(pipe_instance_async, 
 
     # Create filter and apply
     filt = Filter()
-    filtered_body = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    filtered_body = await filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
 
     # Verify filter worked
     assert filtered_body["files"] == []
@@ -1350,7 +1351,7 @@ async def test_filter_warnings_passed_to_pipe(pipe_instance_async):
 
     # Create filter and apply
     filt = Filter()
-    filtered_body = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    filtered_body = await filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
 
     # Verify warning was added
     pipe_meta = metadata.get("openrouter_pipe", {})
@@ -1480,7 +1481,7 @@ class TestProviderRoutingFilter:
         filt = provider_filter_admin()
         body = {"messages": [], "model": "openai/gpt-4o"}
         metadata = {}
-        result = filt.inlet(body, __metadata__=metadata)
+        result = asyncio.run(filt.inlet(body, __metadata__=metadata))
         assert result is body
 
     def test_provider_filter_inlet_sets_provider_routing(self, provider_filter_admin):
@@ -1490,7 +1491,7 @@ class TestProviderRoutingFilter:
 
         body = {"messages": [], "model": "openai/gpt-4o"}
         metadata = {}
-        filt.inlet(body, __metadata__=metadata)
+        asyncio.run(filt.inlet(body, __metadata__=metadata))
 
         pipe_meta = metadata.get("openrouter_pipe", {})
         routing = pipe_meta.get("provider", {})
@@ -1503,7 +1504,7 @@ class TestProviderRoutingFilter:
 
         body = {"messages": []}
         metadata = {}
-        filt.inlet(body, __metadata__=metadata)
+        asyncio.run(filt.inlet(body, __metadata__=metadata))
 
         pipe_meta = metadata.get("openrouter_pipe", {})
         routing = pipe_meta.get("provider", {})
@@ -1516,7 +1517,7 @@ class TestProviderRoutingFilter:
 
         body = {"messages": []}
         metadata = {}
-        filt.inlet(body, __metadata__=metadata)
+        asyncio.run(filt.inlet(body, __metadata__=metadata))
 
         pipe_meta = metadata.get("openrouter_pipe", {})
         routing = pipe_meta.get("provider", {})
@@ -1529,7 +1530,7 @@ class TestProviderRoutingFilter:
 
         body = {"messages": []}
         metadata = {}
-        filt.inlet(body, __metadata__=metadata)
+        asyncio.run(filt.inlet(body, __metadata__=metadata))
 
         pipe_meta = metadata.get("openrouter_pipe", {})
         routing = pipe_meta.get("provider", {})
@@ -1583,7 +1584,7 @@ class TestProviderRoutingFilter:
         kwargs = {"__metadata__": metadata}
         if user_valves is not None:
             kwargs["__user__"] = {"valves": user_valves}
-        filt.inlet({"messages": []}, **kwargs)
+        asyncio.run(filt.inlet({"messages": []}, **kwargs))
         return metadata.get("openrouter_pipe", {}).get("provider", {})
 
     def test_provider_filter_escapes_model_slug(self):
@@ -1720,7 +1721,7 @@ class TestProviderRoutingStaleValueHealing:
         filt = healing_module.Filter()
         filt.valves = healing_module.Filter.Valves(ORDER="StreamLake")
         metadata = {}
-        filt.inlet({"messages": []}, __metadata__=metadata)
+        asyncio.run(filt.inlet({"messages": []}, __metadata__=metadata))
         routing = metadata.get("openrouter_pipe", {}).get("provider", {})
         assert "order" not in routing
 
@@ -1729,11 +1730,11 @@ class TestProviderRoutingStaleValueHealing:
         filt.valves = healing_module.Filter.Valves(ONLY="StreamLake")
         stale_user = healing_module.Filter.UserValves(ONLY="Vanished Provider")
         metadata = {}
-        filt.inlet(
+        asyncio.run(filt.inlet(
             {"messages": []},
             __metadata__=metadata,
             __user__={"valves": stale_user},
-        )
+        ))
         routing = metadata.get("openrouter_pipe", {}).get("provider", {})
         assert "only" not in routing
 
@@ -2746,27 +2747,27 @@ def test_generated_prose_open_webui_would_rewrite_is_refused(prose, accepted):
         )
 
 
-def test_the_replace_imports_guard_runs_against_open_webui_s_own_rule():
+def test_the_rewrite_guard_runs_against_open_webui_s_own_rule():
     """Not a local copy of the four word-pairs: the check goes through OWUI's function."""
     import open_webui.utils.plugin as owp
 
     from open_webui_openrouter_pipe.filters.filter_manager import FilterManager
 
     calls: list[str] = []
-    real = owp.replace_imports
+    real = owp.upgrade_source
 
     def _recording(content: str) -> str:
         calls.append(content)
         return real(content)
 
-    owp.replace_imports = _recording
+    owp.upgrade_source = _recording
     try:
         FilterManager.validate_filter_source("X = 1\n")
     finally:
-        owp.replace_imports = real
+        owp.upgrade_source = real
 
     assert calls == ["X = 1\n"], (
-        "validate_filter_source did not call open_webui.utils.plugin.replace_imports, so "
+        "validate_filter_source did not call open_webui.utils.plugin.upgrade_source, so "
         "it is checking its own copy of the rule and will not follow OWUI when it changes"
     )
 
@@ -3005,7 +3006,7 @@ async def test_setting_frames_to_none_stops_every_picture_reaching_the_model(
         "__model__": {},
         "__request__": None,
     }
-    result = instance.inlet(
+    result = await instance.inlet(
         body, **{k: v for k, v in supplied.items() if k in signature.parameters}
     )
     if inspect.isawaitable(result):
@@ -3460,7 +3461,7 @@ async def _send_pictures_to_a_video_model(
         )
         instance = module.Filter()
         metadata: dict = {"chat_id": "chat-1", "message_id": "msg-1", "user_id": "user-1"}
-        instance.inlet(
+        await instance.inlet(
             {
                 "model": model_id,
                 "messages": [{"role": "user", "content": "go"}],

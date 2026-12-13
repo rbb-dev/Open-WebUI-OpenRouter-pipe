@@ -208,7 +208,7 @@ class Filter:
         caps = pipe_meta.get("capabilities", {})
         return caps if isinstance(caps, dict) else {}
 
-    def inlet(
+    async def inlet(
         self,
         body: dict[str, Any],
         __metadata__: dict[str, Any] | None = None,

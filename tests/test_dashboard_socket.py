@@ -208,11 +208,20 @@ def _arm_dashboard(pipe, get_pipe=None):
     arm_dashboard_pipe(pipe, get_pipe=get_pipe)
 
 
+def _async_session_pool(lookup):
+    async def get_user_id_from_session_pool(sid):
+        return lookup(sid)
+
+    return get_user_id_from_session_pool
+
+
 def _install_socket_stub(monkeypatch, **attrs):
     """Install a fake open_webui.socket.main module for the lazy imports."""
     socket_pkg = types.ModuleType("open_webui.socket")
     main_mod = types.ModuleType("open_webui.socket.main")
     for key, value in attrs.items():
+        if key == "get_user_id_from_session_pool":
+            value = _async_session_pool(value)
         setattr(main_mod, key, value)
     monkeypatch.setitem(sys.modules, "open_webui.socket", socket_pkg)
     monkeypatch.setitem(sys.modules, "open_webui.socket.main", main_mod)

@@ -452,7 +452,7 @@ async def reauthorize_shared_viewers(pipe_id: str, viewers: dict[str, str]) -> b
     resolved, model = await resolve_view_model(pipe)
     verdicts: dict[str, bool | None] = {}
     for sid, uid in viewers.items():
-        if get_user_id_from_session_pool(sid) != uid:
+        if await get_user_id_from_session_pool(sid) != uid:
             await forget_viewer(pipe_id, sid)
             continue
         if uid not in verdicts:

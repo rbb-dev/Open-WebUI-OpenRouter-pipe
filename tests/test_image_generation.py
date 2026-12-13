@@ -1617,7 +1617,7 @@ def test_a_generated_filter_loads_and_offers_only_the_published_knobs(
 
         chosen = spec.enums[0][1][0]
         valves = module.Filter.UserValves(IMAGE_ASPECT_RATIO=chosen)
-        body = module.Filter().inlet({"model": model_id}, None, {"valves": valves})
+        body = asyncio.run(module.Filter().inlet({"model": model_id}, None, {"valves": valves}))
         assert body["image_config"]["aspect_ratio"] == chosen, (
             f"the filter must write the chosen value through. got {body.get('image_config')!r}"
         )
@@ -1788,17 +1788,17 @@ def test_the_filter_writes_for_the_id_open_webui_actually_sends(fixture, model_i
     }
 
     for sent in sorted(writes):
-        body = module.Filter().inlet(
+        body = asyncio.run(module.Filter().inlet(
             {"model": sent}, None, {"valves": module.Filter.UserValves(**{field: chosen})}
-        )
+        ))
         assert body.get("image_config") == {knob: chosen}, (
             f"{sent!r} is a form Open WebUI can send; the filter must write for it"
         )
 
     for sent in sorted(ignores):
-        body = module.Filter().inlet(
+        body = asyncio.run(module.Filter().inlet(
             {"model": sent}, None, {"valves": module.Filter.UserValves(**{field: chosen})}
-        )
+        ))
         assert "image_config" not in body, (
             f"{sent!r} is not this model; the filter must leave the body alone"
         )
@@ -1835,8 +1835,8 @@ def test_the_chosen_value_is_the_value_that_travels(fixture, model_id):
     )
 
     got = [
-        module.Filter()
-        .inlet({"model": model_id}, None, {"valves": module.Filter.UserValves(**{field: value})})
+        asyncio.run(module.Filter()
+        .inlet({"model": model_id}, None, {"valves": module.Filter.UserValves(**{field: value})}))
         .get("image_config", {})
         .get(knob)
         for value in (first, last)
@@ -1898,9 +1898,9 @@ def test_every_control_the_filter_shows_is_a_control_that_writes(fixture, model_
     assert set(chosen) == set(module.Filter.UserValves.model_fields) - ALWAYS_ON_VALVE_NAMES, (
         "the spec and the rendered fields must describe the same knob set"
     )
-    body = module.Filter().inlet(
+    body = asyncio.run(module.Filter().inlet(
         {"model": model_id}, None, {"valves": module.Filter.UserValves(**chosen)}
-    )
+    ))
     assert body.get("image_config") == expected, (
         f"every rendered control must reach the request; got {body.get('image_config')}"
     )
@@ -1926,18 +1926,18 @@ def test_the_filter_adds_to_image_config_rather_than_replacing_it():
     module = _load_filter_from_source(render_image_model_filter_source(spec), "merge_semantics")
     ratio = spec.enums[0][1][0]
 
-    merged = module.Filter().inlet(
+    merged = asyncio.run(module.Filter().inlet(
         {"model": "recraft/recraft-v3", "image_config": {"seed": 99}},
         None,
         {"valves": module.Filter.UserValves(IMAGE_ASPECT_RATIO=ratio)},
-    )
+    ))
     assert merged["image_config"] == {"seed": 99, "aspect_ratio": ratio}, (
         f"a key the caller set must survive; got {merged['image_config']}"
     )
 
-    untouched = module.Filter().inlet(
+    untouched = asyncio.run(module.Filter().inlet(
         {"model": "recraft/recraft-v3"}, None, {"valves": module.Filter.UserValves()}
-    )
+    ))
     assert "image_config" not in untouched, (
         f"nothing chosen means nothing written; got {untouched}"
     )
@@ -2025,9 +2025,9 @@ def test_a_passthrough_name_cannot_shadow_a_published_control():
     module = _load_filter_from_source(render_image_model_filter_source(spec), "no_shadow")
     annotation = module.Filter.UserValves.model_fields["IMAGE_QUALITY"].annotation
     assert annotation is not str, "the published values must survive as a choice, not free text"
-    body = module.Filter().inlet(
+    body = asyncio.run(module.Filter().inlet(
         {"model": "v/m"}, None, {"valves": module.Filter.UserValves(IMAGE_QUALITY="low")}
-    )
+    ))
     assert body["image_config"] == {"quality": "low"}
 
 
@@ -2641,11 +2641,11 @@ def test_a_passthrough_value_arrives_as_what_the_user_meant(typed, expected):
         dedicated_image_api=True,
     )
     module = _load_filter_from_source(render_image_model_filter_source(spec), "decode_ok")
-    body = module.Filter().inlet(
+    body = asyncio.run(module.Filter().inlet(
         {"model": "recraft/recraft-v3"},
         None,
         {"valves": module.Filter.UserValves(IMAGE_CONTROLS=typed)},
-    )
+    ))
     assert body["image_config"]["controls"] == expected
     assert type(body["image_config"]["controls"]) is type(expected)
 
@@ -2672,11 +2672,11 @@ def test_a_number_no_encoder_can_serialise_is_refused_inside_a_container(typed):
     )
     module = _load_filter_from_source(render_image_model_filter_source(spec), "decode_nan")
     with pytest.raises(Exception) as caught:
-        module.Filter().inlet(
+        asyncio.run(module.Filter().inlet(
             {"model": "recraft/recraft-v3"},
             None,
             {"valves": module.Filter.UserValves(IMAGE_CONTROLS=typed)},
-        )
+        ))
     assert "controls" in str(caught.value), (
         f"the message must name the control the user typed into; got {caught.value}"
     )
@@ -2700,11 +2700,11 @@ def test_a_container_that_does_not_parse_names_the_field_it_came_from():
     )
     module = _load_filter_from_source(render_image_model_filter_source(spec), "decode_bad")
     with pytest.raises(Exception) as caught:
-        module.Filter().inlet(
+        asyncio.run(module.Filter().inlet(
             {"model": "recraft/recraft-v3"},
             None,
             {"valves": module.Filter.UserValves(IMAGE_TEXT_LAYOUT='[{"text":')},
-        )
+        ))
     assert "text_layout" in str(caught.value), (
         f"the message must name the control the user typed into; got {caught.value}"
     )
@@ -2798,9 +2798,9 @@ def test_a_numeric_published_value_stays_numeric():
     )
 
     module = _load_filter_from_source(render_image_model_filter_source(spec), "numeric_enum")
-    body = module.Filter().inlet(
+    body = asyncio.run(module.Filter().inlet(
         {"model": "v/m"}, None, {"valves": module.Filter.UserValves(IMAGE_RESOLUTION=512)}
-    )
+    ))
     assert body["image_config"] == {"resolution": 512}
 
     top_level, _provider, notes = ImageGenerationAdapter._split_image_config(
@@ -3486,9 +3486,9 @@ def test_a_case_variant_of_a_published_knob_cannot_shadow_it():
     )
 
     # The failure this really guards: a default-valued request must not raise.
-    body = module.Filter().inlet(
+    body = asyncio.run(module.Filter().inlet(
         {"model": "v/m"}, None, {"valves": module.Filter.UserValves()}
-    )
+    ))
     assert "image_config" not in body, "nothing chosen means nothing written, and no crash"
 
 
@@ -3514,9 +3514,9 @@ def test_a_non_finite_published_value_never_reaches_a_field_annotation():
     )
 
     module = _load_filter_from_source(render_image_model_filter_source(spec), "non_finite")
-    body = module.Filter().inlet(
+    body = asyncio.run(module.Filter().inlet(
         {"model": "v/m"}, None, {"valves": module.Filter.UserValves(IMAGE_N=1)}
-    )
+    ))
     assert body["image_config"] == {"n": 1}, "the finite values must still work"
 
 
@@ -3984,11 +3984,11 @@ def test_the_emitted_tool_call_never_carries_a_ratio_the_pixel_size_contradicts(
     module = _image_gen_module(spec, name=f"image_gen_size_ratio_{ratio.replace(':', '_')}")
 
     metadata: dict = {}
-    module.Filter().inlet(
+    asyncio.run(module.Filter().inlet(
         {},
         metadata,
         {"valves": module.Filter.UserValves(IMAGE_SIZE="1024x1024", IMAGE_ASPECT_RATIO=ratio)},
-    )
+    ))
     entries, _ = _build_server_tool_entries(metadata["openrouter_pipe"]["server_tools"])
     emitted = [e for e in entries if e["type"] == "openrouter:image_generation"]
     assert len(emitted) == 1, f"one panel must produce one tool entry; got {entries!r}"
@@ -4043,7 +4043,7 @@ async def test_the_tool_panel_measures_a_size_tier_against_the_four_names(typed,
     )
 
     metadata: dict = {}
-    module.Filter().inlet(
+    await module.Filter().inlet(
         {}, metadata, {"valves": module.Filter.UserValves(IMAGE_SIZE=typed)}
     )
     entries, superseded = _build_server_tool_entries(

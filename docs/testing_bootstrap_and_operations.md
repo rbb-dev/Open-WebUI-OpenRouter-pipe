@@ -133,7 +133,7 @@ The suite is organized by subsystem. Common entry points:
 
 | Step | Why |
 | --- | --- |
-| Confirm Open WebUI ≥ 0.12.0 | The pipe manifest requires 0.12.0. |
+| Confirm Open WebUI ≥ 0.14.0 | The pipe manifest requires 0.14.0. |
 | Set `OPENROUTER_API_KEY` (valve or env) | Required for provider requests. |
 | Configure `WEBUI_SECRET_KEY` | Recommended so Open WebUI can encrypt/decrypt secret valve values stored via `EncryptedStr`. |
 | Decide on `ARTIFACT_ENCRYPTION_KEY` | Set before first launch if you plan to encrypt persisted artifacts; rotating later creates a new table and strands old rows, and a write already inside the cipher build when the rotation lands is dropped and logged with its artifact kind. |

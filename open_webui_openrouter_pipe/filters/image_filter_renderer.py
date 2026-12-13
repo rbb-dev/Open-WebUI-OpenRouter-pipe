@@ -1004,7 +1004,7 @@ class Filter:
             return raw
         return parsed
 
-    def inlet(
+    async def inlet(
         self,
         body: dict,
         __metadata__: Optional[dict] = None,
@@ -1326,7 +1326,7 @@ class Filter:
         self.toggle = True
         self.valves = self.Valves()
 
-    def inlet(
+    async def inlet(
         self,
         body: dict[str, Any],
         __metadata__: dict[str, Any] | None = None,

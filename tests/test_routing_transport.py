@@ -11,6 +11,7 @@ a key added to one of them moves this gate with it. No number is written down.
 
 from __future__ import annotations
 
+import asyncio
 import ast
 import re
 import time
@@ -124,7 +125,7 @@ async def test_a_control_the_image_picker_still_draws_reaches_the_image_request(
     module = _load_filter_from_source(_render("image", "user"), f"routing_wire_{slug}")
     body: dict[str, Any] = {"model": "vendor/model"}
     metadata: dict[str, Any] = {}
-    module.Filter().inlet(
+    await module.Filter().inlet(
         body, metadata, {"valves": module.Filter.UserValves(ONLY=chosen)}, None
     )
 
@@ -231,12 +232,12 @@ def test_choosing_a_partition_sends_the_object_form_of_sort(strategy, partition)
     )
     body: dict[str, Any] = {"model": "vendor/model"}
     metadata: dict[str, Any] = {}
-    module.Filter().inlet(
+    asyncio.run(module.Filter().inlet(
         body,
         metadata,
         {"valves": module.Filter.UserValves(SORT=strategy, SORT_PARTITION=partition)},
         None,
-    )
+    ))
 
     assert metadata["openrouter_pipe"]["provider"]["sort"] == {
         "by": strategy,
@@ -251,9 +252,9 @@ def test_a_strategy_with_no_partition_still_sends_the_bare_string(strategy):
     module = _load_filter_from_source(_render("chat", "user"), f"sort_bare_{strategy}")
     body: dict[str, Any] = {"model": "vendor/model"}
     metadata: dict[str, Any] = {}
-    module.Filter().inlet(
+    asyncio.run(module.Filter().inlet(
         body, metadata, {"valves": module.Filter.UserValves(SORT=strategy)}, None
-    )
+    ))
 
     assert metadata["openrouter_pipe"]["provider"]["sort"] == strategy
 
@@ -263,9 +264,9 @@ def test_a_partition_alone_is_sent_as_an_object_with_no_strategy(partition):
     module = _load_filter_from_source(_render("chat", "user"), f"sort_part_{partition}")
     body: dict[str, Any] = {"model": "vendor/model"}
     metadata: dict[str, Any] = {}
-    module.Filter().inlet(
+    asyncio.run(module.Filter().inlet(
         body, metadata, {"valves": module.Filter.UserValves(SORT_PARTITION=partition)}, None
-    )
+    ))
 
     assert metadata["openrouter_pipe"]["provider"]["sort"] == {"partition": partition}
 
@@ -283,9 +284,9 @@ def test_the_distillation_control_the_inlet_already_read_now_exists(visibility):
     filt = module.Filter()
     if visibility == "admin":
         filt.valves = model(ENFORCE_DISTILLABLE_TEXT=True)
-        filt.inlet(body, metadata, None, None)
+        asyncio.run(filt.inlet(body, metadata, None, None))
     else:
-        filt.inlet(body, metadata, {"valves": model(ENFORCE_DISTILLABLE_TEXT=True)}, None)
+        asyncio.run(filt.inlet(body, metadata, {"valves": model(ENFORCE_DISTILLABLE_TEXT=True)}, None))
 
     assert metadata["openrouter_pipe"]["provider"]["enforce_distillable_text"] is True
 
@@ -311,11 +312,11 @@ def test_the_routing_filter_adds_to_the_provider_block_rather_than_replacing_it(
     already_there = {"options": {"openai": {"labels": {"team": "x"}}}}
     metadata: dict = {"openrouter_pipe": {"provider": dict(already_there)}}
     instance = module.Filter()
-    instance.inlet(
+    asyncio.run(instance.inlet(
         {},
         __user__={"valves": module.Filter.UserValves(ONLY="Openai")},
         __metadata__=metadata,
-    )
+    ))
 
     written = metadata["openrouter_pipe"]["provider"]
     assert written.get("only") == ["openai"], (

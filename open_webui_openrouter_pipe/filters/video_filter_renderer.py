@@ -1033,7 +1033,7 @@ class Filter:
             raise VideoFilterInputError(f"{{label}} must be a JSON array.")
         return parsed
 
-    def inlet(
+    async def inlet(
         self,
         body: dict[str, Any],
         __metadata__: dict[str, Any] | None = None,

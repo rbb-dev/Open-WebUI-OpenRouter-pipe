@@ -13,6 +13,7 @@ the ignore rows are what keeps a match-everything fix from passing.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -59,11 +60,11 @@ def test_a_prefixed_alias_id_still_finds_its_own_panel(model_id):
     ]
     for sent in writes:
         assert "~" in dotted, "the alias marker must survive sanitisation, or nothing is proven"
-        body = module.Filter().inlet(
+        body = asyncio.run(module.Filter().inlet(
             {"model": sent},
             None,
             {"valves": module.Filter.UserValves(IMAGE_ASPECT_RATIO="16:9")},
-        )
+        ))
         assert body.get("image_config") == {"aspect_ratio": "16:9"}, (
             f"{sent!r} is a form Open WebUI can send for {model_id!r}; the panel went dark"
         )
@@ -82,11 +83,11 @@ def test_a_prefixed_alias_panel_still_ignores_a_different_model(model_id):
         "",
     ]
     for sent in ignores:
-        body = module.Filter().inlet(
+        body = asyncio.run(module.Filter().inlet(
             {"model": sent},
             None,
             {"valves": module.Filter.UserValves(IMAGE_ASPECT_RATIO="16:9")},
-        )
+        ))
         assert "image_config" not in body, (
             f"{sent!r} is not {model_id!r}; the panel must leave the body alone"
         )

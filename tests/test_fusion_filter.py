@@ -2,6 +2,7 @@
 # pyright: reportAttributeAccessIssue=false, reportOptionalMemberAccess=false, reportOptionalSubscript=false, reportIndexIssue=false, reportMissingImports=false
 from __future__ import annotations
 
+import asyncio
 import ast
 import re
 import sys
@@ -54,7 +55,7 @@ def _load(module_name: str = "fusion_filter_rendered") -> ModuleType:
     return module
 
 
-def _inlet(body, *, valves=None, metadata=None, allow_non_fusion=False):
+async def _inlet(body, *, valves=None, metadata=None, allow_non_fusion=False):
     mod = _load()
     f = mod.Filter()
     if allow_non_fusion:
@@ -63,7 +64,7 @@ def _inlet(body, *, valves=None, metadata=None, allow_non_fusion=False):
     # `UserValves(**row)` and assigns the result (`utils/filter.py:44-47`, `:147-156`),
     # so a dict in that slot is a shape the host never produces and the filter is not
     # required to read one.
-    return f.inlet(body, metadata, {"valves": mod.Filter.UserValves(**(valves or {}))})
+    return await f.inlet(body, metadata, {"valves": mod.Filter.UserValves(**(valves or {}))})
 
 
 def _fusion_plugin(body):
@@ -124,11 +125,12 @@ def test_is_fusion_model_rejects_flash_lookalikes(mid):
     assert is_fusion_model(mid) is False
 
 
-def test_rendered_filter_inlet_handles_flash_id():
+@pytest.mark.asyncio
+async def test_rendered_filter_inlet_handles_flash_id():
     """The BAKED pattern copy inside the rendered filter source must match flash too
     (the module-level and baked regexes are independent copies)."""
     body = {"model": FLASH_OWUI_FULL, "input": "hi"}
-    out = _inlet(body, valves={"FUSION_PRESET": "general-high"})
+    out = await _inlet(body, valves={"FUSION_PRESET": "general-high"})
     cfg = _fusion_plugin(out)
     assert cfg is not None
     assert cfg.get("preset") == "general-high"
@@ -136,42 +138,48 @@ def test_rendered_filter_inlet_handles_flash_id():
 
 # --- hard lock ---------------------------------------------------------------
 
-def test_noop_on_non_fusion_model_by_default():
+@pytest.mark.asyncio
+async def test_noop_on_non_fusion_model_by_default():
     body = {"model": "openai/gpt-4o", "input": "hi"}
-    out = _inlet(body, valves={"FUSION_PRESET": "general-high"})
+    out = await _inlet(body, valves={"FUSION_PRESET": "general-high"})
     assert "plugins" not in out  # untouched
 
 
-def test_acts_on_non_fusion_model_when_allowed():
+@pytest.mark.asyncio
+async def test_acts_on_non_fusion_model_when_allowed():
     body = {"model": "openai/gpt-4o", "input": "hi"}
-    out = _inlet(body, valves={"FUSION_PRESET": "general-high"}, allow_non_fusion=True)
+    out = await _inlet(body, valves={"FUSION_PRESET": "general-high"}, allow_non_fusion=True)
     assert _fusion_plugin(out) == {"id": "fusion", "preset": "general-high"}
 
 
-def test_inlet_acts_on_real_owui_model_id():
+@pytest.mark.asyncio
+async def test_inlet_acts_on_real_owui_model_id():
     # Regression: the real runtime body["model"] is the sanitized, function-prefixed
     # all-dots id (sanitize_model_id rewrites '/'->'.'), NOT the raw slug. The inlet
     # must still recognize it as the fusion model and inject config — otherwise the
     # filter is a no-op on the very model it is auto-attached to.
-    out = _inlet({"model": OWUI_FULL}, valves={"FUSION_PRESET": "general-high"})
+    out = await _inlet({"model": OWUI_FULL}, valves={"FUSION_PRESET": "general-high"})
     assert _fusion_plugin(out) == {"id": "fusion", "preset": "general-high"}
 
 
 # --- config mapping ----------------------------------------------------------
 
-def test_alias_with_no_overrides_adds_no_plugin():
+@pytest.mark.asyncio
+async def test_alias_with_no_overrides_adds_no_plugin():
     body = {"model": PREFIXED, "input": "hi"}
-    out = _inlet(body)
+    out = await _inlet(body)
     assert "plugins" not in out  # don't append an empty {"id":"fusion"} on the alias
 
 
-def test_preset_maps():
-    out = _inlet({"model": FUSION}, valves={"FUSION_PRESET": "general-budget"})
+@pytest.mark.asyncio
+async def test_preset_maps():
+    out = await _inlet({"model": FUSION}, valves={"FUSION_PRESET": "general-budget"})
     assert _fusion_plugin(out) == {"id": "fusion", "preset": "general-budget"}
 
 
-def test_panel_and_judge_and_max_tool_calls_map():
-    out = _inlet({"model": FUSION}, valves={
+@pytest.mark.asyncio
+async def test_panel_and_judge_and_max_tool_calls_map():
+    out = await _inlet({"model": FUSION}, valves={
         "FUSION_ANALYSIS_MODELS": "openai/gpt-4o-mini, anthropic/claude-3.5-haiku",
         "FUSION_JUDGE_MODEL": "openai/gpt-4o-mini",
         "FUSION_MAX_TOOL_CALLS": 5,
@@ -189,10 +197,10 @@ def test_panel_cardinality_fails_visibly(n, raises):
     f = mod.Filter()
 
     def call():
-        return f.inlet(
+        return asyncio.run(f.inlet(
             {"model": FUSION}, None,
             {"valves": mod.Filter.UserValves(FUSION_ANALYSIS_MODELS=panel)},
-        )
+        ))
 
     if raises:
         with pytest.raises(mod.FusionConfigError):
@@ -208,7 +216,8 @@ def test_panel_cardinality_fails_visibly(n, raises):
 
 # --- merge-not-clobber -------------------------------------------------------
 
-def test_existing_fusion_plugin_keys_preserved_and_position_kept():
+@pytest.mark.asyncio
+async def test_existing_fusion_plugin_keys_preserved_and_position_kept():
     body = {
         "model": FUSION,
         "plugins": [
@@ -217,7 +226,7 @@ def test_existing_fusion_plugin_keys_preserved_and_position_kept():
             {"id": "file-parser"},
         ],
     }
-    out = _inlet(body, valves={"FUSION_PRESET": "general-high"})
+    out = await _inlet(body, valves={"FUSION_PRESET": "general-high"})
     plugins = out["plugins"]
     assert [p["id"] for p in plugins] == ["web", "fusion", "file-parser"]  # position kept
     fp = plugins[1]
@@ -233,40 +242,45 @@ def test_existing_fusion_plugin_keys_preserved_and_position_kept():
 # so "required" forces it; with other tools present the model may pick one of those
 # (documented OpenRouter behaviour — the filter does not try to defend against it).
 
-def test_force_sets_tool_choice_required():
-    out = _inlet({"model": FUSION}, valves={"FUSION_FORCE_TOOL_CALL": True, "FUSION_PRESET": "general-high"})
+@pytest.mark.asyncio
+async def test_force_sets_tool_choice_required():
+    out = await _inlet({"model": FUSION}, valves={"FUSION_FORCE_TOOL_CALL": True, "FUSION_PRESET": "general-high"})
     assert out["tool_choice"] == "required"
 
 
-def test_force_default_off_leaves_tool_choice_unset():
-    out = _inlet({"model": FUSION}, valves={"FUSION_PRESET": "general-high"})
+@pytest.mark.asyncio
+async def test_force_default_off_leaves_tool_choice_unset():
+    out = await _inlet({"model": FUSION}, valves={"FUSION_PRESET": "general-high"})
     assert "tool_choice" not in out
 
 
-def test_force_sets_required_even_when_other_tools_present():
+@pytest.mark.asyncio
+async def test_force_sets_required_even_when_other_tools_present():
     # Documented OpenRouter behaviour: with other tools the model MAY pick one, but
     # the client still sets tool_choice="required" — we don't second-guess the docs.
-    out = _inlet({"model": FUSION, "tools": [{"type": "function", "function": {"name": "x"}}]},
+    out = await _inlet({"model": FUSION, "tools": [{"type": "function", "function": {"name": "x"}}]},
                  valves={"FUSION_FORCE_TOOL_CALL": True})
     assert out["tool_choice"] == "required"
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("body_extra", "expected"), [
     ({"function_call": {"name": "x"}}, {"function_call": {"name": "x"}}),
     ({"tool_choice": ""}, {"tool_choice": ""}),   # explicit (falsy) caller value must still block
 ])
-def test_force_not_applied_when_caller_set_tool_choice_or_function_call(body_extra, expected):
-    out = _inlet({"model": FUSION, **body_extra}, valves={"FUSION_FORCE_TOOL_CALL": True})
+async def test_force_not_applied_when_caller_set_tool_choice_or_function_call(body_extra, expected):
+    out = await _inlet({"model": FUSION, **body_extra}, valves={"FUSION_FORCE_TOOL_CALL": True})
     for key, value in expected.items():
         assert out.get(key) == value, "the caller's own choice must survive byte for byte"
     assert out.get("tool_choice") != "required"
 
 
-def test_force_not_applied_when_any_fusion_plugin_disabled():
+@pytest.mark.asyncio
+async def test_force_not_applied_when_any_fusion_plugin_disabled():
     # A LATER duplicate {"id":"fusion","enabled":false} must still block forcing —
     # "required" with no active Fusion tool would force some OTHER tool.
     body = {"model": FUSION, "plugins": [{"id": "fusion"}, {"id": "fusion", "enabled": False}]}
-    out = _inlet(body, valves={"FUSION_FORCE_TOOL_CALL": True})
+    out = await _inlet(body, valves={"FUSION_FORCE_TOOL_CALL": True})
     assert "tool_choice" not in out
 
 

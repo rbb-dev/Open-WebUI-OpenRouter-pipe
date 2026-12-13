@@ -8,6 +8,7 @@ Audio files can be routed to /responses or /chat/completions based on format all
 # pyright: reportArgumentType=false, reportOptionalSubscript=false, reportOperatorIssue=false, reportAttributeAccessIssue=false, reportOptionalMemberAccess=false, reportOptionalCall=false, reportRedeclaration=false, reportIncompatibleMethodOverride=false, reportGeneralTypeIssues=false, reportSelfClsParameterName=false, reportCallIssue=false, reportOptionalIterable=false
 from __future__ import annotations
 
+import asyncio
 from tests.media_slots import bare_slot, inlined_file
 from tests.posted_body import posted_json
 import ast
@@ -1501,7 +1502,7 @@ def test_direct_uploads_filter_fails_open_when_model_lacks_file_capability():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     assert result["files"] == files
     pipe_meta = metadata.get("openrouter_pipe")
@@ -1546,7 +1547,7 @@ def test_direct_uploads_filter_bypasses_owui_file_context_via_metadata_files():
         }
     }
 
-    result = filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model)
+    result = asyncio.run(filt.inlet(body, __metadata__=metadata, __user__=user, __model__=model))
 
     # Diverted items are removed from body.files so OWUI won't rebuild metadata.files with them.
     assert result["files"] == [retained]

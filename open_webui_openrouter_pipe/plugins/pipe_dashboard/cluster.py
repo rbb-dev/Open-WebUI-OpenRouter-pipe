@@ -69,11 +69,11 @@ def _valid_token(value: Any) -> TypeGuard[str]:
     )
 
 
-def _session_user_id(sid: str) -> str | None:
+async def _session_user_id(sid: str) -> str | None:
     try:
         from open_webui.socket.main import get_user_id_from_session_pool
 
-        return get_user_id_from_session_pool(sid)
+        return await get_user_id_from_session_pool(sid)
     except Exception:
         logger.debug("pipe_dashboard: the viewer's socket could not be looked up", exc_info=True)
         return None
@@ -120,7 +120,7 @@ async def answer_panel_request(
             return {"ok": False}
         return {"status": 401, "body": {"error": "authorization header required"}}
     sid = request.get("sid")
-    if not user_id or not _valid_token(sid) or _session_user_id(sid) != user_id:
+    if not user_id or not _valid_token(sid) or await _session_user_id(sid) != user_id:
         logger.warning(
             "pipe_dashboard: a panel request was refused because it did not name a live socket of its sender (user=%s)",
             user_id or "?",

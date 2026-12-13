@@ -146,9 +146,9 @@ def _a_json_document_for(name: str) -> str:
     return '["https://example.com/a.mp4"]'
 
 
-def _inlet_meta(F, UV, mid, cname, value) -> dict[str, Any]:
+async def _inlet_meta(F, UV, mid, cname, value) -> dict[str, Any]:
     meta: dict[str, Any] = {}
-    F.inlet({"model": mid}, meta, {"valves": UV(**{cname: value})}, {})
+    await F.inlet({"model": mid}, meta, {"valves": UV(**{cname: value})}, {})
     return (meta.get("openrouter_pipe") or {}).get("video_generation") or {}
 
 
@@ -171,13 +171,13 @@ async def test_every_video_control_reaches_the_wire(model):
     problems = []
     for cname in controls:
         unset = UV.model_fields[cname].default
-        left_alone = dict(_inlet_meta(F, UV, mid, cname, unset).get("params") or {})
+        left_alone = dict((await _inlet_meta(F, UV, mid, cname, unset)).get("params") or {})
         if left_alone:
             problems.append(
                 f"{cname}={unset!r} is the declared default and must send nothing; "
                 f"the inlet wrote {left_alone}")
         for value in _choices(UV, cname):
-            vm = _inlet_meta(F, UV, mid, cname, value)
+            vm = await _inlet_meta(F, UV, mid, cname, value)
             params = dict(vm.get("params") or {})
             if not params:
                 problems.append(f"{cname}={value!r}: inlet wrote NO params")

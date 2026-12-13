@@ -267,7 +267,7 @@ __USER_FIELDS__
             self.log.debug("Router settings: the user's stored values could not be read", exc_info=True)
         return self.UserValves()
 
-    def inlet(self, body: dict, __user__: dict | None = None) -> dict:
+    async def inlet(self, body: dict, __user__: dict | None = None) -> dict:
         try:
             if not isinstance(body, dict) or not _matches_model(body.get("model")):
                 return body

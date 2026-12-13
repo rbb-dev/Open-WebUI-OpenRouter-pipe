@@ -169,7 +169,7 @@ class Filter:
     def __init__(self):
         self.x = 1
 
-    def inlet(self, body):
+    async def inlet(self, body):
         return body
 '''
         is_valid, error = FilterManager.validate_filter_source(source)

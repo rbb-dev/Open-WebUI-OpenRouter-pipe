@@ -97,7 +97,7 @@ async def resolve_socket_user_id(sid: str) -> str | None:
     try:
         from open_webui.socket.main import get_user_id_from_session_pool
 
-        return get_user_id_from_session_pool(sid)
+        return await get_user_id_from_session_pool(sid)
     except Exception:
         logger.debug("pipe_dashboard: no user for socket %s", sid, exc_info=True)
         return None

@@ -11,6 +11,7 @@ constant would satisfy at most one row.
 
 from __future__ import annotations
 
+import asyncio
 from tests.posted_body import posted_json
 import json
 import re
@@ -85,7 +86,7 @@ def _filter(record: dict[str, Any], name: str, model_id: str = "m/x") -> Any:
 def _inlet(module: Any, valves: dict[str, Any], model_id: str = "m/x"):
     body: dict[str, Any] = {"model": model_id}
     metadata: dict[str, Any] = {}
-    module.Filter().inlet(body, metadata, {"valves": module.Filter.UserValves(**valves)})
+    asyncio.run(module.Filter().inlet(body, metadata, {"valves": module.Filter.UserValves(**valves)}))
     return body, metadata
 
 
@@ -116,11 +117,11 @@ def test_the_escape_hatch_adds_to_the_routing_choice_rather_than_replacing_it(ke
     module = _filter(_RECRAFT, f"hatch_merge_{kept}")
     body: dict[str, Any] = {"model": "m/x"}
     metadata: dict[str, Any] = {PIPE_META: {"provider": {"only": [kept], "options": {kept: {"a": 1}}}}}
-    module.Filter().inlet(
+    asyncio.run(module.Filter().inlet(
         body,
         metadata,
         {"valves": module.Filter.UserValves(IMAGE_PROVIDER_OPTIONS_JSON=json.dumps({added: {"b": 2}}))},
-    )
+    ))
 
     provider = metadata[PIPE_META]["provider"]
     assert provider["only"] == [kept], "the routing pin must survive"
@@ -1542,9 +1543,9 @@ def _carried_by_the_model_panel(spec: Any, valve: str, typed: str, tag: str) -> 
     """What the model's own filter puts into ``image_config`` for one typed value."""
     module = _load_filter_from_source(render_image_model_filter_source(spec), tag)
     body: dict[str, Any] = {"model": spec.model_id}
-    module.Filter().inlet(
+    asyncio.run(module.Filter().inlet(
         body, {}, {"valves": module.Filter.UserValves(**{valve: typed})}
-    )
+    ))
     return typed in (body.get("image_config") or {}).values()
 
 
@@ -1559,11 +1560,11 @@ def _carried_by_the_gen_panel(spec: Any, valve: str, typed: str, tag: str) -> bo
         tag,
     )
     metadata: dict[str, Any] = {}
-    module.Filter().inlet(
+    asyncio.run(module.Filter().inlet(
         {"model": spec.model_id},
         metadata,
         {"valves": module.Filter.UserValves(**{valve: typed})},
-    )
+    ))
     tools = (metadata.get(PIPE_META) or {}).get("server_tools") or {}
     return typed in (tools.get("image_generation") or {}).values()
 

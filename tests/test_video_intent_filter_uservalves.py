@@ -223,9 +223,9 @@ class TestInletBehavior:
         body = {"model": _BASE_VIDEO_MODEL["id"], "prompt": "x"}
         metadata = {}
         user_dict = {"valves": user_valves}
-        return filt, filt.inlet(
+        return filt, asyncio.run(filt.inlet(
             body=body, __metadata__=metadata, __user__=user_dict,
-        ), metadata
+        )), metadata
 
     def test_inlet_writes_user_overrides_into_metadata(self):
         _, _, metadata = self._exec_filter_inlet(

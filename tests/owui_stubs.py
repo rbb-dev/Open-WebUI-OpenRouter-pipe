@@ -407,18 +407,63 @@ def _install_open_webui_stubs() -> None:
             return frontmatter
 
         plugin_mod.extract_frontmatter = _extract_frontmatter
-    if not hasattr(plugin_mod, "replace_imports"):
-        def _replace_imports(content: str) -> str:
-            for old, new in {
-                "from utils": "from open_webui.utils",
-                "from apps": "from open_webui.apps",
-                "from main": "from open_webui.main",
-                "from config": "from open_webui.config",
-            }.items():
-                content = content.replace(old, new)
-            return content
+    if not hasattr(plugin_mod, "upgrade_source"):
+        # Open WebUI 0.14.0 `utils/plugin.py::upgrade_source` and its hook list, copied verbatim.
+        import ast
 
-        plugin_mod.replace_imports = _replace_imports
+        _FUNCTION_HOOKS = ('pipe', 'pipes', 'inlet', 'request', 'outlet', 'stream', 'action', 'event')
+
+        def upgrade_source(content):
+            """
+            Replace the import paths in the content, and write plain def tool methods and function hooks as async def.
+            """
+            replacements = {
+                'from utils': 'from open_webui.utils',
+                'from apps': 'from open_webui.apps',
+                'from main': 'from open_webui.main',
+                'from config': 'from open_webui.config',
+            }
+
+            for old, new in replacements.items():
+                content = content.replace(old, new)
+
+            try:
+                tree = ast.parse(content)
+            except SyntaxError:
+                return content
+
+            lines = content.split('\n')
+            methods = []
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef) and node.name in ('Tools', 'Pipe', 'Filter', 'Action', 'Event'):
+                    # A method the plugin calls as self.name() would hand it a coroutine, so it stays for the load error.
+                    called = {
+                        n.attr
+                        for n in ast.walk(node)
+                        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == 'self'
+                    }
+                    methods += [
+                        n
+                        for n in node.body
+                        if isinstance(n, ast.FunctionDef)
+                        and not n.decorator_list
+                        and n.name not in called
+                        and (n.name in _FUNCTION_HOOKS if node.name != 'Tools' else not n.name.startswith('_'))
+                        and lines[n.lineno - 1][n.col_offset :].startswith('def ')
+                    ]
+
+            for node in methods:
+                line = lines[node.lineno - 1]
+                lines[node.lineno - 1] = f'{line[: node.col_offset]}async {line[node.col_offset :]}'
+
+            # A generator with `yield from` or a returned value cannot be async, so it keeps plain def.
+            try:
+                compile('\n'.join(lines), '<plugin>', 'exec')
+            except SyntaxError:
+                return content
+            return '\n'.join(lines)
+
+        plugin_mod.upgrade_source = upgrade_source
     if not hasattr(plugin_mod, "load_function_module_by_id"):
         async def _load_function_module_by_id(function_id: str, content: str | None = None):
             raise NotImplementedError(

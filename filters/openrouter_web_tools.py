@@ -235,7 +235,7 @@ class Filter:
             return []
         return [item.strip() for item in value.split(",") if item.strip()]
 
-    def inlet(
+    async def inlet(
         self,
         body: dict[str, Any],
         __metadata__: dict[str, Any] | None = None,

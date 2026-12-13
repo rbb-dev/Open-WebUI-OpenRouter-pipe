@@ -802,7 +802,7 @@ class Filter:
     def __init__(self) -> None:
 {init_body}
 
-    def inlet(
+    async def inlet(
         self,
         body: dict[str, Any],
         __metadata__: dict[str, Any] | None = None,
@@ -971,10 +971,11 @@ def _families_whose_install_valve_is_off(
     ]
 
 
-_REPLACE_IMPORTS_REFUSAL = (
-    "Open WebUI rewrites this source when it loads it and stores the result, so the pipe "
-    "would rewrite it back on the next refresh: its unanchored replace of 'from " "utils', "
-    "'from " "apps', 'from " "main' or 'from " "config' matched somewhere in the generated text"
+_UPGRADE_SOURCE_REFUSAL = (
+    "Open WebUI rewrites this source when it loads or saves it, so the pipe would rewrite it "
+    "back on the next refresh: a hook is a plain def that Open WebUI turns into async def, or "
+    "its unanchored replace of 'from " "utils', 'from " "apps', 'from " "main' or 'from " "config' "
+    "matched somewhere in the generated text"
 )
 
 _GENERATED_FILTER_PROBE_NAME = "openrouter_generated_filter_validation_probe"
@@ -1220,19 +1221,12 @@ class FilterManager:
         try:
             import open_webui.utils.plugin as owp
 
-            rewritten = owp.replace_imports(source)
+            rewritten = owp.upgrade_source(source)
         except ImportError:
-            return True, None
-        except Exception:
-            logging.getLogger(__name__).warning(
-                "open_webui.utils.plugin.replace_imports is unavailable, so generated "
-                "filter sources are not checked against Open WebUI's import rewrite",
-                exc_info=True,
-            )
             return True, None
 
         if rewritten != source:
-            return False, _REPLACE_IMPORTS_REFUSAL
+            return False, _UPGRADE_SOURCE_REFUSAL
         try:
             module = types.ModuleType(f"function_{os.urandom(8).hex()}")
             module.__dict__["__file__"] = "<generated-filter>"
@@ -1905,7 +1899,7 @@ class FilterManager:
         template += '        return [item.strip() for item in value.split(",") if item.strip()]\n'
         template += '\n'
 
-        template += '    def inlet(\n'
+        template += '    async def inlet(\n'
         template += '        self,\n'
         template += '        body: dict[str, Any],\n'
         template += '        __metadata__: dict[str, Any] | None = None,\n'
@@ -2029,8 +2023,10 @@ class FilterManager:
             module = types.ModuleType(module_name)
             module.__file__ = "<installed-web-tools-filter>"
             try:
+                import open_webui.utils.plugin as owp
+
                 sys.modules[module_name] = module
-                exec(compile(content, "<installed-web-tools-filter>", "exec"), module.__dict__)  # noqa: S102
+                exec(compile(owp.upgrade_source(content), "<installed-web-tools-filter>", "exec"), module.__dict__)  # noqa: S102
             except Exception as exc:
                 self.logger.warning(
                     "Installed web tools filter failed to load for fusion inner calls: %s",
@@ -2054,7 +2050,7 @@ class FilterManager:
                 stored_user = await Functions.get_user_valves_by_id_and_user_id(function_id, user_id) or {}
             user_valves = filter_cls.UserValves(**{k: v for k, v in stored_user.items() if v is not None})
             metadata: dict[str, Any] = {}
-            instance.inlet({"model": "fusion-inner"}, __metadata__=metadata, __user__={"valves": user_valves})
+            await instance.inlet({"model": "fusion-inner"}, __metadata__=metadata, __user__={"valves": user_valves})
         except Exception as exc:
             self.logger.warning(
                 "Installed web tools filter inlet failed for fusion inner calls: %s", exc, exc_info=True
@@ -3807,7 +3803,7 @@ __KEEP_WHAT_STILL_FITS__
         caps = pipe_meta.get("capabilities", {})
         return caps if isinstance(caps, dict) else {}
 
-    def inlet(
+    async def inlet(
         self,
         body: dict[str, Any],
         __metadata__: dict[str, Any] | None = None,

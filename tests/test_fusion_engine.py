@@ -833,9 +833,12 @@ class TestInstalledWebToolsConfig:
         return pipe._ensure_filter_manager().render_openrouter_web_tools_filter_source()
 
     @pytest.mark.asyncio
-    async def test_installed_filter_config_extracted(self, monkeypatch, pipe_instance_async):
+    @pytest.mark.parametrize("stored_by", ["this release", "a release with a plain def inlet"])
+    async def test_installed_filter_config_extracted(self, stored_by, monkeypatch, pipe_instance_async):
         pipe = pipe_instance_async
         source = self._rendered_source(pipe)
+        if stored_by != "this release":
+            source = source.replace("    async def inlet(", "    def inlet(")
         self._fake_functions(monkeypatch, content=source,
                              stored_valves={"WEB_SEARCH_MAX_RESULTS": 7})
         cfg = await pipe._ensure_filter_manager().collect_installed_web_tools_config("u1")
@@ -1743,7 +1746,7 @@ async def test_a_turn_with_the_fusion_filter_on_an_ordinary_model_carries_the_fu
 
     monkeypatch.setattr(owui_models, "check_model_access", refuse_the_default_panel)
 
-    body = _inlet(
+    body = await _inlet(
         {"model": chat_model, "messages": [{"role": "user", "content": "hi"}], "stream": False},
         valves={"FUSION_ANALYSIS_MODELS": member, "FUSION_JUDGE_MODEL": member},
         allow_non_fusion=True,

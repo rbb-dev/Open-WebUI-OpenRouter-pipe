@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import sys
 from types import ModuleType, SimpleNamespace
@@ -92,7 +93,7 @@ def _run(module: ModuleType, model: str, admin: dict[str, Any], user: dict[str, 
     router = module.Filter()
     router.valves = module.Filter.Valves(**admin)
     person = {"valves": module.Filter.UserValves(**(user or {}))}
-    return router.inlet({"model": model, "messages": []}, __user__=person)
+    return asyncio.run(router.inlet({"model": model, "messages": []}, __user__=person))
 
 
 def test_the_rendered_settings_offer_every_current_option_and_survive_open_webuis_import_rewrite(rendered):

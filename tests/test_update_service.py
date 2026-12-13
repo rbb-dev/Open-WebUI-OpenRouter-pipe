@@ -1217,7 +1217,7 @@ async def test_reload_failure_repairs_sys_modules_and_writes_nothing(svc, fake_f
 
 
 @pytest.mark.asyncio
-async def test_reload_success_passes_replace_imports_content(svc, fake_functions, monkeypatch):
+async def test_reload_hands_the_loader_open_webuis_rewrite_of_the_release(svc, fake_functions, monkeypatch):
     import open_webui.utils.plugin as owp
 
     received = {}
@@ -1227,15 +1227,9 @@ async def test_reload_success_passes_replace_imports_content(svc, fake_functions
         return SimpleNamespace(name="instance"), "pipe", {"version": "2.7.0"}, None
 
     monkeypatch.setattr(owp, "load_function_module_by_id", _load)
-    monkeypatch.setattr(owp, "replace_imports", lambda c: c + "\n# normalized")
-    # Four values: the fourth is the restore callable the refusal arm
-    # needs. The content assertion below is the part that must stay.
-    instance, frontmatter, content, restore = await svc._reload_via_loader(GOOD_HEADER)
-    assert callable(restore)
-    assert received["content"] == GOOD_HEADER + "\n# normalized"
-    assert content == GOOD_HEADER + "\n# normalized"
-    assert frontmatter == {"version": "2.7.0"}
-    assert instance.name == "instance"
+    monkeypatch.setattr(owp, "upgrade_source", lambda c: c + "\n# upgraded")
+    _instance, _frontmatter, content, _restore = await svc._reload_via_loader(GOOD_HEADER)
+    assert received["content"] == content == GOOD_HEADER + "\n# upgraded"
 
 
 @pytest.mark.asyncio

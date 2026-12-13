@@ -108,12 +108,13 @@ def _open_webui_assembly() -> dict[str, Any]:
     module = ast.fix_missing_locations(ast.Module(body=[*module_level, tag_scan, text, finish], type_ignores=[]))
 
     namespace.update(
-        re=re, time=time, tag_scan_positions={}, tag_boundary_positions={},
+        re=re, time=time, copy=copy, tag_scan_positions={}, tag_boundary_positions={},
         ENABLE_CHAT_RESPONSE_STREAM_INPLACE_APPEND=False, ENABLE_CHAT_RESPONSE_BASE64_IMAGE_URL_CONVERSION=False,
         convert_markdown_base64_images=_no_image_conversion, request=None, metadata={}, user=None,
         DETECT_REASONING_TAGS=True, DETECT_CODE_INTERPRETER=False, continuing=False,
         output=[], content_parts=[],
         event_emitter=_nothing, flush_pending_delta_data=_nothing, save_current_response_stream=_nothing,
+        emit_response_completion_event=_nothing,
         full_output=lambda: list(namespace["output"]),
     )
     exec(compile(module, str(source), "exec", flags=__future__.annotations.compiler_flag, dont_inherit=True), namespace)

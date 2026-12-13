@@ -729,7 +729,7 @@ class UpdateService:
         import open_webui.utils.plugin as owp
 
         pipe_id = self._pipe().id
-        content = owp.replace_imports(content)
+        content = owp.upgrade_source(content)
         before = {k: sys.modules[k] for k in sys.modules}
         before_meta_path = list(sys.meta_path)
         try:
