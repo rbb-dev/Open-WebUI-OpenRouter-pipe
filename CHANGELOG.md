@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Each entry links to the commit that introduced it.
 
+## [2.10.0](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/releases/tag/v2.10.0) — 2026-12-14
+
+### 🐛 Bug Fixes
+
+- require Open WebUI 0.14.0 and work with it: dashboard sign-up, self-update, async filter hooks, Fusion web tools ([`486febb`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/486febb23459e74a6bd5a27b5d73f055fc06ffb4))
+
+### 📚 Documentation
+
+- empty the pending release notes after 2.9.5 ([`8e9af61`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/8e9af61523a6f91d6dd229a5ac898b6191d20f81))
+
+### 🧪 Testing
+
+- drop the test of the removed awaitable tool list and match the process_tool_result stand-in to Open WebUI 0.14.0 ([`93d14a1`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/93d14a150cbf3dd3cfe2dae704631a28188b51ae))
+
+### ⚙️ Miscellaneous Tasks
+
+- remove the Synchronous tools on threads setting and its tool thread pool, which Open WebUI 0.14.0 makes unreachable ([`beec30c`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/beec30cbdad36febb115365b3984569d6c5f2af8))
+- remove the code that served Open WebUI releases before 0.14.0 (0.12 leftover cleanup, version fallbacks, docs) ([`1241041`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/12410419b3ecc29dad13dca2fed6c83f570ae917))
+- remove Direct Tool Server support, which Open WebUI 0.13.4 replaced with Tether ([`943fc91`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/943fc917ffa3c9c72424cdd3548ed318415aecbc))
 ## [2.9.5](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/releases/tag/v2.9.5) — 2026-11-26
 
 ### 🐛 Bug Fixes
@@ -15,6 +34,7 @@ Each entry links to the commit that introduced it.
 ### 📚 Documentation
 
 - empty the pending release notes after 2.9.4 ([`f861bab`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/f861bab2d798b96ece3b1167ea9566d57154f613))
+- regenerate changelog for v2.9.5 ([`a297505`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/a29750561eaea8072fc48d2af60024e838205425))
 ## [2.9.4](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/releases/tag/v2.9.4) — 2026-11-22
 
 ### 🐛 Bug Fixes
