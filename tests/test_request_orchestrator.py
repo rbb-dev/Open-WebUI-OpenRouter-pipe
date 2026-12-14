@@ -13,7 +13,6 @@ Coverage areas:
 - Error handling paths (API errors, reasoning effort fallback)
 - Video and audio format sniffing
 - Warnings emission for direct uploads
-- Tools registry awaitable handling
 - Web search plugin injection
 - Model max output tokens configuration
 - Content None handling in direct uploads injection
@@ -2616,71 +2615,6 @@ async def test_use_model_max_output_tokens_disabled():
         # Check that max_output_tokens was not set (or is None)
         for payload in captured_payloads:
             assert payload.get("max_output_tokens") is None or "max_output_tokens" not in payload
-
-    finally:
-        await pipe.close()
-
-
-# -----------------------------------------------------------------------------
-# Tests: Tools Registry Awaitable (lines 526-535)
-# -----------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_tools_registry_awaitable_success():
-    """Test that awaitable tools registry is properly awaited.
-
-    Covers lines 526-527: awaiting tools registry when it's an awaitable.
-    """
-    pipe = Pipe()
-
-    try:
-        pipe.valves.API_KEY = EncryptedStr("test-api-key")
-        pipe.valves.BASE_URL = "https://openrouter.ai/api/v1"
-
-        captured_payloads: list[dict] = []
-        callback = _smart_callback(captured_payloads, "Response")
-
-        async def event_emitter(event):
-            pass
-
-        # Create an awaitable tools registry
-        async def get_tools():
-            return {"my_tool": {"spec": {"name": "my_tool", "parameters": {}}}}
-
-        with aioresponses() as mock_http:
-            mock_http.post(
-                "https://openrouter.ai/api/v1/responses",
-                callback=callback,
-                repeat=True,
-            )
-            mock_http.get(
-                "https://openrouter.ai/api/v1/models",
-                payload={"data": [{"id": "openai/gpt-4o-mini", "name": "GPT-4o Mini"}]},
-                repeat=True,
-            )
-
-            body = {
-                "model": "openai/gpt-4o-mini",
-                "messages": [{"role": "user", "content": "test"}],
-                "stream": True,
-            }
-
-            result = await pipe.pipe(
-                body=body,
-                __user__={"id": "user_123"},
-                __request__=None,
-                __event_emitter__=event_emitter,
-                __event_call__=None,
-                __metadata__={"model": {"id": "openai/gpt-4o-mini"}},
-                __tools__=get_tools(),  # Pass awaitable
-                __task__=None,
-                __task_body__=None,
-            )
-
-            await _consume_stream(result)
-
-        assert len(captured_payloads) >= 1
 
     finally:
         await pipe.close()

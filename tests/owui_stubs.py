@@ -664,7 +664,7 @@ def _install_open_webui_stubs() -> None:
             pass
         return sources
 
-    async def _process_tool_result(request=None, tool_function_name='', tool_result='', tool_type='', direct_tool=False, metadata=None, user=None):
+    async def _process_tool_result(request=None, tool_function_name='', tool_result='', tool_type='', metadata=None, user=None, truncate=True):
         """Open WebUI 0.12.0 `utils/middleware.py::process_tool_result` (`:1100-1313`), tail only.
 
         Transcribed from the installed function, not from its shape: the model-visible text is a
@@ -691,8 +691,6 @@ def _install_open_webui_stubs() -> None:
         """
         tool_result_embeds = []
         tool_result_files = []
-        if direct_tool and isinstance(tool_result, list) and len(tool_result) == 2:
-            tool_result = tool_result[0]
         if isinstance(tool_result, str) and tool_result.startswith("data:image/"):
             tool_result_files.append({"type": "image", "url": tool_result})
             tool_result = f"{tool_function_name}: Image file read successfully."
