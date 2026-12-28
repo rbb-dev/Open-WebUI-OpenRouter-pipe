@@ -512,8 +512,37 @@ def latest_user_text(input_items: Any) -> str:
     return ""
 
 
+_MEMORY_CONTEXT_RE = re.compile(r"\n?<memory_context>\n.*\n</memory_context>\s*\Z", re.DOTALL)
+
+
+def without_memory_context(text: str) -> str:
+    return _MEMORY_CONTEXT_RE.sub("", text)
+
+
+def messages_without_memory_context(messages: list[Any]) -> list[Any]:
+    for index in range(len(messages) - 1, -1, -1):
+        message = messages[index]
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        cleaned: Any = content
+        if isinstance(content, str):
+            cleaned = without_memory_context(content)
+        elif isinstance(content, list):
+            cleaned = []
+            for part in content:
+                text = part.get("text") if isinstance(part, dict) else None
+                if isinstance(text, str) and (kept := without_memory_context(text)) != text:
+                    if kept:
+                        cleaned.append({**part, "text": kept})
+                    continue
+                cleaned.append(part)
+        return [*messages[:index], {**message, "content": cleaned}, *messages[index + 1:]]
+    return messages
+
+
 def asks_for_help(text: str) -> bool:
-    return text.strip().lower() == "help"
+    return without_memory_context(text).strip().lower() == "help"
 
 
 def _panel_gate(pipe: Any) -> Any:

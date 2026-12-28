@@ -82,6 +82,7 @@ from ..models.registry import (
     OpenRouterModelRegistry,
     _contract_target,
     cannot_answer_in_text,
+    supports_tool_calling,
     textless_output_noun,
 )
 from ..storage.multimodal import Confidence, _sniff_evidence
@@ -118,6 +119,7 @@ from .fusion_engine import (
     asks_for_help,
     latest_user_text,
     member_server_tools,
+    messages_without_memory_context,
     read_installed_web_tools_config,
     run_internal_fusion,
 )
@@ -473,6 +475,16 @@ def _history_tool_names_free(
             if isinstance(name, str) and name.strip():
                 taken.add(name.strip())
     return not (_HISTORY_TOOL_OFFER_NAMES & taken)
+
+
+def _draws_or_films_without_tools(model: Any) -> bool:
+    if not isinstance(model, str) or not model:
+        return False
+    norm_id = ModelFamily.base_model(model)
+    features = ModelFamily.features(norm_id)
+    return "video_generation" in features or (
+        "image_output" in features and not supports_tool_calling(norm_id)
+    )
 
 
 def _history_model_capable(metadata: Any) -> bool:
@@ -1542,6 +1554,9 @@ class RequestOrchestrator:
 
         if not preset_settings.saves(MODALITY_FIELDS):
             _inject_image_modalities(body, logger=self.logger)
+
+        if isinstance(body.get("messages"), list) and _draws_or_films_without_tools(requested_model_text):
+            body = {**body, "messages": messages_without_memory_context(body["messages"])}
 
         completions_body = CompletionsBody.model_validate(body)
 

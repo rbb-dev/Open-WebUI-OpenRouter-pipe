@@ -9,6 +9,7 @@ is recognised -- missing it bills a generation of the word "help".
 from __future__ import annotations
 
 from tests.posted_body import posted_json
+import ast
 import json
 import logging
 import re
@@ -29,6 +30,7 @@ from open_webui_openrouter_pipe.integrations.video_help import (
     render_video_help,
 )
 from open_webui_openrouter_pipe.models.registry import OpenRouterModelRegistry
+from tests.package_sources import open_webui_package_dir
 
 BASE = "https://openrouter.ai/api/v1"
 GEMINI = "google/gemini-3-pro-image"
@@ -238,6 +240,74 @@ async def test_image_help_renders_the_panel_and_sends_no_request(
     if not submits:
         assert "Gemini 3 Pro Image" in str(answer)
         assert "## Controls" in str(answer)
+
+
+def _with_saved_memories(user_text: str) -> str:
+    source = (open_webui_package_dir() / "utils" / "memory.py").read_text(encoding="utf-8")
+    tags = {
+        node.targets[0].id: ast.literal_eval(node.value)
+        for node in ast.parse(source).body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id in ("MEMORY_CONTEXT_OPEN", "MEMORY_CONTEXT_CLOSE")
+    }
+    rendered = "[User Memory]\n- profile: Has a dog named Pixel."
+    return f"{user_text}\n{tags['MEMORY_CONTEXT_OPEN']}\n{rendered}\n{tags['MEMORY_CONTEXT_CLOSE']}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("user_text", "submits"), ASKS)
+async def test_saved_memories_do_not_reach_a_picture_model_or_hide_the_help_command(
+    user_text, submits
+):
+    model_id = "recraft/recraft-v4"
+    pipe = Pipe()
+    sent: list[dict[str, Any]] = []
+    try:
+        pipe.valves.API_KEY = EncryptedStr("test-api-key")
+        pipe.valves.BASE_URL = BASE
+        pipe.valves.ENABLE_OPENROUTER_IMAGE_GENERATION = True
+
+        def _callback(url, **kwargs):
+            from aioresponses import CallbackResult
+
+            sent.append(posted_json(kwargs))
+            return CallbackResult(status=400, payload={"error": {"message": "stop here"}})
+
+        with aioresponses() as mocked:
+            mocked.post(re.compile(rf"{re.escape(BASE)}/.*"), callback=_callback, repeat=True)
+            mocked.get(
+                f"{BASE}/models",
+                payload={
+                    "data": [
+                        {
+                            "id": model_id,
+                            "name": "Recraft V4",
+                            "architecture": {"output_modalities": ["image"]},
+                        }
+                    ]
+                },
+                repeat=True,
+            )
+            await pipe.pipe(
+                body={
+                    "model": model_id,
+                    "messages": _messages(None, _with_saved_memories(user_text)),
+                    "stream": False,
+                },
+                __user__={"id": "user_1"},
+                __request__=None,
+                __event_emitter__=None,
+                __event_call__=None,
+                __metadata__={"model": {"id": model_id}},
+                __tools__=None,
+                __task__=None,
+                __task_body__=None,
+            )
+    finally:
+        await pipe.close()
+
+    assert [payload.get("prompt") for payload in sent] == ([user_text] if submits else [])
 
 
 @pytest.mark.parametrize(

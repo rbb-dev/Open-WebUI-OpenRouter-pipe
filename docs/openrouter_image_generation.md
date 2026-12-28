@@ -1435,6 +1435,11 @@ Typing the literal word `help` (no other text — case does not matter,
 exactly four characters) in a chat against any image model returns a
 curated help blurb for that specific model.
 
+With Open WebUI's memory on, Open WebUI adds the user's saved memories to the
+end of a message sent to a model without its built-in tools. The pipe leaves
+them out for an image model that cannot use tools, so they do not become part
+of the picture's description, and `help` is recognised with memory on.
+
 Help is the model's curated description followed by a control list read from
 that model's own published settings. It quotes no prices: for what a model
 costs, look it up on OpenRouter's pricing page.

@@ -1405,7 +1405,9 @@ defaults for everything.
 ## The `help` command
 
 In any video-model chat, send a single message containing only the word
-`help` (case-insensitive). The pipe short-circuits before submitting a
+`help` (case-insensitive). With Open WebUI's memory on, the saved memories it
+adds to the end of a message are left out, both here and in the description
+sent to the video model. The pipe short-circuits before submitting a
 generation job and returns the model's help blurb directly:
 
 - **Best known for**: research-grounded paragraph (signature features,
