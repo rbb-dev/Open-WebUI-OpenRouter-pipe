@@ -561,6 +561,17 @@ def _reports_transport_failure(result: Any) -> bool:
     return bool(error.strip()) if isinstance(error, str) else bool(error)
 
 
+def _unavailable_machine_error(tool_type: str, result: Any) -> str | None:
+    if tool_type not in ("terminal", "external"):
+        return None
+    if not (isinstance(result, (tuple, list)) and len(result) == 2 and result[1] is None):
+        return None
+    body = result[0]
+    if not isinstance(body, dict) or body.get("code") != "tether_unavailable":
+        return None
+    return str(body.get("error") or "The machine is not available.")
+
+
 def _tool_side_emitter(emitter: EventEmitter | None) -> EventEmitter | None:
     if emitter is None:
         return None
@@ -4960,6 +4971,18 @@ class Pipe:
                 [],
                 [],
             )
+        unavailable = context.unavailable_tools.get(str(item.tool_cfg.get("tool_id") or ""))
+        if unavailable is not None:
+            return (
+                "failed",
+                (
+                    f"Error: {unavailable} It stays unavailable for the rest of this reply, so do not call its "
+                    "tools again. Answer with what you already have."
+                ),
+                [],
+                [],
+                [],
+            )
         breaker = self._ensure_tool_executor()._tool_breaker(context)
         if breaker is not None and not breaker.tool_allows(
             context.user_id, tool_type, gate_name
@@ -5022,6 +5045,18 @@ class Pipe:
             declared = item.tool_cfg.get("declared_params")
             if declared is None:
                 declared = _declared_parameter_names((item.tool_cfg.get("spec") or {}).get("parameters"))
+            unknown = [key for key in item.args if key not in declared and not key.startswith("__")]
+            if unknown and tool_type == "builtin":
+                return (
+                    "failed",
+                    (
+                        f"Error: {tool_name} does not take {', '.join(unknown)}. "
+                        f"Its arguments are: {', '.join(sorted(declared)) or 'none'}."
+                    ),
+                    [],
+                    [],
+                    [],
+                )
             call_args = {key: value for key, value in item.args.items() if key in declared}
         carded = str(item.call.get("call_id") or item.call.get("id") or "").strip() in context.carded_calls
         displayed_inline_by_a_card = resolved_tool_name(item.call) == "display_file" and carded
@@ -5099,6 +5134,10 @@ class Pipe:
                 )
             tool_raised = False
             unreachable = _reports_transport_failure(result)
+            unavailable = _unavailable_machine_error(tool_type, result)
+            tool_id = str(item.tool_cfg.get("tool_id") or "")
+            if unavailable is not None and tool_id:
+                context.unavailable_tools[tool_id] = unavailable
             text, files, embeds, pictures = await _process_and_emit(result)
             if unreachable or _tool_result_failed(text):
                 if unreachable and breaker is not None:
@@ -5127,7 +5166,7 @@ class Pipe:
                 and isinstance(exc, RuntimeError)
                 and "not connected" in str(exc)
             )
-            argument_binding_failure = isinstance(exc, TypeError) and not _tool_body_raised(exc, fn_to_call)
+            argument_binding_failure = isinstance(exc, (TypeError, ValueError)) and not _tool_body_raised(exc, fn_to_call)
             process_control = tool_raised and self._ensure_tool_executor().is_process_control(exc)
             if (breaker is not None and not mcp_disconnected
                     and not (timed_out and ask_user_window is not None)

@@ -61,6 +61,7 @@ When the filter is enabled and a user turns on one or more modality valves:
   - Knowledge-base style uploads marked `legacy: true`
   - Anything missing an Open WebUI file `id`
   - Audio in a `webm` container, which OpenRouter documents on neither endpoint, so it stays on the normal Open WebUI path whatever the allowlists say
+  - Audio or video Open WebUI already sends to the model as it is, which it does when the model's own **Audio Input** or **Video Input** capability is switched on in Open WebUI; diverting it as well would send the recording twice
 
 Fail-open is intentional: unsupported types should continue to behave like “normal Open WebUI” (RAG/Knowledge) rather than breaking chat uploads.
 
@@ -304,12 +305,13 @@ If direct uploads are enabled but the selected model does not support a required
 - The upload stays on the normal Open WebUI path (RAG/Knowledge), and
 - The pipe emits a warning notification that direct uploads were not applied for those attachments.
 
-The capability check is what runs first, and the checks beside it fail open the same way, so these are the five paths on which an attachment is handed back to Open WebUI instead of being sent directly:
+The capability check is what runs first, and the checks beside it fail open the same way, so these are the six paths on which an attachment is handed back to Open WebUI instead of being sent directly:
 - **valve off** — the modality’s `DIRECT_*` user valve is off,
 - **modality unsupported by the model**,
 - **MIME not allowlisted** for that modality,
-- **audio only** — the audio format could not be inferred from the name or content type, and
-- **audio `webm`** — the container is one OpenRouter documents on neither endpoint, so it is not diverted even when the allowlist names it.
+- **audio only** — the audio format could not be inferred from the name or content type,
+- **audio `webm`** — the container is one OpenRouter documents on neither endpoint, so it is not diverted even when the allowlist names it, and
+- **already sent by Open WebUI** — audio or video Open WebUI puts into the message itself, because the model's **Audio Input** or **Video Input** capability is on.
 
 Of these, the unsupported modality and `webm` leave one line in `direct_uploads_warnings`, which the pipe shows as a single notification naming the first and counting the rest; the others hand the attachment back without a word.
 

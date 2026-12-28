@@ -619,9 +619,11 @@ async def _write_config_edits(
         )
     except ValidationError as exc:
         raise _ClientInput(_save_refusal_message(exc)) from exc
-    result = await Functions.update_function_valves_by_id(getattr(pipe, "id", ""), to_save)
-    if result is None:
-        raise _ClientMessage("the database refused the write, so nothing was saved")
+    try:
+        result = await Functions.update_function_valves_by_id(getattr(pipe, "id", ""), to_save)
+    except Exception as exc:
+        logger.warning("Open WebUI could not save the pipe's settings.", exc_info=True)
+        raise _ClientMessage("the database refused the write, so nothing was saved") from exc
     rev = getattr(result, "updated_at", None)
     await _release_config_lease(lease)
     change = new_config_change()

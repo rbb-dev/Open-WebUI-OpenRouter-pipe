@@ -481,6 +481,18 @@ async def test_config_set_aborts_when_current_read_fails(fake_functions):
 
 
 @pytest.mark.asyncio
+async def test_a_save_the_database_refuses_says_that_nothing_was_saved(monkeypatch, fake_functions):
+    async def refuse(id, valves, db=None):
+        raise ValueError("Function not found")
+
+    monkeypatch.setattr(fake_functions, "update_function_valves_by_id", refuse)
+    with pytest.raises(actions._ClientMessage, match="nothing was saved"):
+        await actions.ACTIONS["config_set"].handler(
+            _config_pipe(), _user(), {"edits": {"MODEL_ID": "x"}, "rev": 1000}
+        )
+
+
+@pytest.mark.asyncio
 async def test_config_set_conflict_returns_fresh_and_skips_write(fake_functions):
     fake_functions.rev = 2000
     pipe = _config_pipe()

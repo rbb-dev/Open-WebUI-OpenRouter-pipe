@@ -248,6 +248,7 @@ class Filter:
         pdf_seen = False
 
         audio_formats_allowed = self._csv_set(self.valves.DIRECT_AUDIO_FORMAT_ALLOWLIST)
+        media_already_sent = (__metadata__ or {}).get("media_file_ids") or []
         for item in files:
             if not isinstance(item, dict):
                 retained.append(item)
@@ -280,6 +281,10 @@ class Filter:
                 kind = "audio"
             elif content_type.startswith("video/"):
                 kind = "video"
+
+            if kind != "files" and file_id in media_already_sent:
+                retained.append(item)
+                continue
 
             if kind == "files":
                 if not enable_files:

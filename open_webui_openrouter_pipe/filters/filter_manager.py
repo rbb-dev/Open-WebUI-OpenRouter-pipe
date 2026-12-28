@@ -144,55 +144,6 @@ def _claimable_by(row: Any, owner: str) -> bool:
     return stamp in ("", owner)
 
 
-_MODEL_IDENTITY_LINE_RE = re.compile(r"^([A-Z][A-Z0-9_]*MODEL_ID) = (.+)$", re.MULTILINE)
-
-
-def _model_identity(row: Any) -> tuple[tuple[str, str], ...]:
-    content = getattr(row, "content", None)
-    if not isinstance(content, str):
-        return ()
-    return tuple(sorted(_MODEL_IDENTITY_LINE_RE.findall(content)))
-
-
-_USER_SCAN_PAGE_SIZE = 200
-
-
-def _newest_copy_first(removable: dict[str, str]) -> list[tuple[str, str]]:
-    by_number = sorted(removable.items(), key=lambda item: (len(item[0]), item[0]), reverse=True)
-    return sorted(by_number, key=lambda item: item[1])
-
-
-def _user_valve_function_ids(user: Any) -> frozenset[str]:
-    settings = getattr(user, "settings", None)
-    dump = getattr(settings, "model_dump", None)
-    data = dump() if callable(dump) else settings
-    functions = data.get("functions") if isinstance(data, dict) else None
-    valves = functions.get("valves") if isinstance(functions, dict) else None
-    return frozenset(valves) if isinstance(valves, dict) else frozenset()
-
-
-async def _move_one_users_settings(
-    Functions: Any, user_id: str, original_id: str, copy_ids: list[str]
-) -> tuple[str | None, bool]:
-    current = await Functions.get_user_valves_by_id_and_user_id(original_id, user_id)
-    if current is None:
-        return None, False
-    if current:
-        return None, True
-    for copy_id in copy_ids:
-        valves = await Functions.get_user_valves_by_id_and_user_id(copy_id, user_id)
-        if valves is None:
-            return None, False
-        if not valves:
-            continue
-        if await Functions.update_user_valves_by_id_and_user_id(original_id, user_id, valves) is None:
-            return None, False
-        if await Functions.get_user_valves_by_id_and_user_id(original_id, user_id) != valves:
-            return None, False
-        return copy_id, True
-    return None, True
-
-
 def _merged_meta(
     row: Any,
     desired_meta: dict[str, Any],
@@ -3608,6 +3559,7 @@ __KEEP_WHAT_STILL_FITS__
         pdf_seen = False
 
         audio_formats_allowed = self._csv_set(self.valves.DIRECT_AUDIO_FORMAT_ALLOWLIST)
+        media_already_sent = (__metadata__ or {}).get("media_file_ids") or []
         for item in files:
             if not isinstance(item, dict):
                 retained.append(item)
@@ -3640,6 +3592,10 @@ __KEEP_WHAT_STILL_FITS__
                 kind = "audio"
             elif content_type.startswith("video/"):
                 kind = "video"
+
+            if kind != "files" and file_id in media_already_sent:
+                retained.append(item)
+                continue
 
             if kind == "files":
                 if not enable_files:

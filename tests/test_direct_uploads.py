@@ -1568,6 +1568,21 @@ def test_direct_uploads_filter_bypasses_owui_file_context_via_metadata_files():
     ]
 
 
+def test_a_recording_open_webui_already_sends_itself_is_not_sent_a_second_time():
+    filt = Filter()
+    recording = {"id": "file_1", "type": "file", "name": "note.mp3", "size": 123, "content_type": "audio/mpeg"}
+    metadata: dict = {"files": [recording], "media_file_ids": ["file_1"]}
+    model = {"info": {"meta": {"openrouter_pipe": {
+        "capabilities": {"file_input": False, "audio_input": True, "video_input": False}
+    }}}}
+    user = {"valves": filt.UserValves(DIRECT_FILES=False, DIRECT_AUDIO=True, DIRECT_VIDEO=False)}
+
+    result = asyncio.run(filt.inlet({"files": [recording]}, __metadata__=metadata, __user__=user, __model__=model))
+
+    assert result["files"] == [recording]
+    assert "direct_uploads" not in (metadata.get("openrouter_pipe") or {})
+
+
 # ===== docs/openrouter_direct_uploads.md "Common causes:" differential =====
 
 

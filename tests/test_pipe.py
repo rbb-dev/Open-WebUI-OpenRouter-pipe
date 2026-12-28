@@ -3178,6 +3178,7 @@ class TestToolExecution:
 
             # Create minimal context
             context = Mock(spec=_ToolExecutionContext)
+            context.unavailable_tools = {}
             context.carded_calls = set()
             context.user_id = user_id
             context.fusion_inner = False
@@ -3213,6 +3214,7 @@ class TestToolExecution:
                 future=asyncio.get_running_loop().create_future(),
             )
             context = Mock(spec=_ToolExecutionContext)
+            context.unavailable_tools = {}
             context.carded_calls = set()
             context.user_id = "test_user_single_shot"
             context.fusion_inner = False
@@ -3244,6 +3246,7 @@ class TestToolExecution:
                 future=asyncio.get_running_loop().create_future(),
             )
             context = Mock(spec=_ToolExecutionContext)
+            context.unavailable_tools = {}
             context.carded_calls = set()
             context.user_id = "test_user_mcp_gone"
             context.fusion_inner = False
@@ -3284,6 +3287,7 @@ class TestToolExecution:
                 return item
 
             context = Mock(spec=_ToolExecutionContext)
+            context.unavailable_tools = {}
 
             context.carded_calls = set()
             context.user_id = "test_user_nameless"
@@ -3322,6 +3326,7 @@ class TestToolExecution:
                 future=asyncio.get_running_loop().create_future(),
             )
             context = Mock(spec=_ToolExecutionContext)
+            context.unavailable_tools = {}
             context.carded_calls = set()
             context.user_id = "test_user_db_down"
             context.fusion_inner = False
@@ -3359,6 +3364,7 @@ class TestToolExecution:
                 future=asyncio.get_running_loop().create_future(),
             )
             context = Mock(spec=_ToolExecutionContext)
+            context.unavailable_tools = {}
             context.carded_calls = set()
             context.user_id = "test_user_mcp_raise"
             context.fusion_inner = False
@@ -3398,6 +3404,7 @@ class TestToolExecution:
                 future=asyncio.get_running_loop().create_future(),
             )
             context = Mock(spec=_ToolExecutionContext)
+            context.unavailable_tools = {}
             context.carded_calls = set()
             context.user_id = "u-fallback"
             context.fusion_inner = False
@@ -3440,6 +3447,7 @@ class TestToolExecution:
                 future=asyncio.get_running_loop().create_future(),
             )
             context = Mock(spec=_ToolExecutionContext)
+            context.unavailable_tools = {}
             context.carded_calls = set()
             context.user_id = "u-fallback-obj"
             context.fusion_inner = False

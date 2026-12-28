@@ -332,7 +332,9 @@ async def test_only_open_webuis_builtin_ask_user_gets_a_prompt_window(
     # A user's own tool that happens to be called ask_user, and a different builtin, keep the ordinary 60 s limit
     # even when their arguments carry an ask_user timeout.
     trace: list[str] = []
-    registry = {name: _entry(_answers_after(80, trace), tool_type=tool_type, name=name)}
+    entry = _entry(_answers_after(80, trace), tool_type=tool_type, name=name)
+    entry["spec"]["parameters"]["properties"] = {key: {} for key in json.loads(_ask(200_000))}
+    registry = {name: entry}
 
     outputs, elapsed = await _run(pipe_instance_async, monkeypatch, registry, [_call("c1", name, _ask(200_000))])
 

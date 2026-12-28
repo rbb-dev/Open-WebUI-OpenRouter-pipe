@@ -250,6 +250,7 @@ class _ToolExecutionContext:
     parallel_tools: int = 0
     address_verdicts: dict[str, bool | None] = field(default_factory=dict)
     address_budget: _AddressBudget | None = None
+    unavailable_tools: dict[str, str] = field(default_factory=dict)
 
 
 def _request_address_budget(
