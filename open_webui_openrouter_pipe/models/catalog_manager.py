@@ -1856,6 +1856,40 @@ class ModelCatalogManager:
         return results
 
     @timed
+    async def _give_models_an_owner(self, pipe_identifier: str) -> str:
+        try:
+            from open_webui.internal.db import get_async_db_context
+            from open_webui.models.models import Model
+            from open_webui.models.users import User, Users
+            from sqlalchemy import or_, select, update
+
+            admin = await Users.get_super_admin_user()
+            owner_id = str(getattr(admin, "id", "") or "")
+            if not owner_id:
+                return ""
+            async with get_async_db_context() as db:
+                result = await db.execute(
+                    update(Model)
+                    .where(
+                        Model.id.startswith(f"{pipe_identifier}.", autoescape=True),
+                        or_(Model.user_id.is_(None), Model.user_id.not_in(select(User.id))),
+                    )
+                    .values(user_id=owner_id)
+                    .execution_options(synchronize_session=False)
+                )
+                await db.commit()
+        except Exception:
+            self.logger.warning(
+                "The pipe's models could not be given an owner, so saving one of them in Open WebUI's "
+                "model settings can fail; the next catalogue pass tries again",
+                exc_info=True,
+            )
+            return ""
+        given = getattr(result, "rowcount", 0)
+        if given:
+            self.logger.info("Gave %d model(s) without an owner to an administrator.", given)
+        return owner_id
+
     async def _sync_model_metadata_to_owui(
         self,
         models: list[dict[str, Any]],
@@ -1876,6 +1910,7 @@ class ModelCatalogManager:
             return
         if not pipe_identifier:
             return
+        owner_id = await self._give_models_an_owner(pipe_identifier)
 
         session = self._pipe._create_http_session()
         try:
@@ -2719,6 +2754,7 @@ class ModelCatalogManager:
                             new_model_access_control=valves.NEW_MODEL_ACCESS_CONTROL,
                             param_digest=param_digest,
                             rows_unreadable=model_rows is _ROWS_UNREADABLE,
+                            owner_id=owner_id,
                         )
                         if entry_outcome in _MODEL_ENTRY_OUTCOMES:
                             entry_outcomes[openwebui_model_id] = entry_outcome
@@ -2960,6 +2996,7 @@ class ModelCatalogManager:
         new_model_access_control: str,
         rows_unreadable: bool = False,
         param_digest: set[tuple[str, str]] | None = None,
+        owner_id: str = "",
     ) -> str | None:
         from open_webui.models.models import ModelForm, ModelMeta, ModelParams, Models
 
@@ -3864,7 +3901,7 @@ class ModelCatalogManager:
                 is_active=True,
             )
             try:
-                inserted = await Models.insert_new_model(model_form, user_id="")
+                inserted = await Models.insert_new_model(model_form, user_id=owner_id)
             except Exception:
                 if not await self._model_row_exists(Models, openwebui_model_id):
                     raise
