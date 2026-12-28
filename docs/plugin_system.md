@@ -101,7 +101,7 @@ async def on_request(self, body, user, metadata, event_emitter, task, **kwargs):
 The framework itself ships no HTTP or Socket.IO helpers, but through `ctx.pipe` a plugin can reuse Open WebUI's existing infrastructure directly:
 
 - **Live server→browser push:** register a custom handler on OWUI's authenticated Socket.IO server (`/ws/socket.io`) and emit to rooms — the same pattern OWUI's own `realtime:*` features use — instead of standing up a custom HTTP endpoint. Register at module import (idempotent; `sio.on` replaces rather than stacks), gate room joins on the resource's access by reusing OWUI's own decision (e.g. `check_model_access`) so grants and revocations are honored, and inline the Socket.IO browser client into your embed (OWUI serves none).
-- **Authenticated action routes:** expose a FastAPI route that reuses OWUI's token decode plus user lookup for header-only bearer auth (CSRF-safe regardless of cookie settings) and reuses OWUI's model access decision for authorization — no bespoke auth logic.
+- **Authenticated action routes:** expose a FastAPI route that takes a request only from OWUI's own page or with a login token of its own (CSRF-safe regardless of cookie settings), reuses OWUI's sign-in checks and user lookup, and reuses OWUI's model access decision for authorization — no bespoke auth logic.
 
 See [plugins_pipe_dashboard_internals.md](plugins_pipe_dashboard_internals.md) for the reference plugin that implements both.
 

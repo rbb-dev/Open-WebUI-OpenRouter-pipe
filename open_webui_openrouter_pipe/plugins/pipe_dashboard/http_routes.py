@@ -8,11 +8,11 @@ import threading
 import time
 from typing import Any, cast
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from .actions import _PD_PRUNE_AT, ACTIONS, _audit, _redacted_args
-from .authz import can_view
+from .authz import can_view, sent_by_its_user
 
 logger = logging.getLogger(__name__)
 
@@ -175,8 +175,6 @@ def _exceeds_json_depth(raw: bytes, limit: int = _MAX_JSON_DEPTH) -> bool:
 
 
 async def _bounded_json_body(request: Request) -> None:
-    from fastapi import HTTPException
-
     declared = request.headers.get("content-length")
     if declared is not None:
         try:
@@ -193,17 +191,13 @@ async def _bounded_json_body(request: Request) -> None:
 
 
 def _action_dependencies() -> tuple[Any, Any]:
-    from open_webui.utils.auth import bearer_security, get_verified_user
+    from open_webui.utils.auth import get_verified_user
 
-    async def _authorization_header_required(
-        _creds: Any = Depends(bearer_security),  # noqa: B008
-    ) -> None:
-        from fastapi import HTTPException
+    async def _sent_by_its_user_required(request: Request) -> None:
+        if not await sent_by_its_user(request):
+            raise HTTPException(status_code=403, detail="Invalid request origin.")
 
-        if _creds is None:
-            raise HTTPException(status_code=401)
-
-    return Depends(_authorization_header_required), Depends(get_verified_user)
+    return Depends(_sent_by_its_user_required), Depends(get_verified_user)
 
 
 def _client_ip(request: Any) -> Any:
@@ -369,7 +363,7 @@ def register_action_route() -> bool:
         if app is None:
             return False
         try:
-            _header_guard, _owui_user = _action_dependencies()
+            _origin_guard, _owui_user = _action_dependencies()
             for index, route in enumerate(list(getattr(app, "routes", []) or [])):
                 if getattr(route, "path", None) != _ACTION_PATH:
                     continue
@@ -382,7 +376,7 @@ def register_action_route() -> bool:
                     return True
                 app.add_api_route(
                     _ACTION_PATH, _action_route, methods=["POST"],
-                    dependencies=[_header_guard, _owui_user],
+                    dependencies=[_origin_guard, _owui_user],
                 )
                 app.routes.insert(index, app.routes.pop())
                 del app.routes[index + 1]
@@ -391,7 +385,7 @@ def register_action_route() -> bool:
                 return True
             app.add_api_route(
                 _ACTION_PATH, _action_route, methods=["POST"],
-                dependencies=[_header_guard, _owui_user],
+                dependencies=[_origin_guard, _owui_user],
             )
             ensure_route_before_spa(app)
         except Exception:

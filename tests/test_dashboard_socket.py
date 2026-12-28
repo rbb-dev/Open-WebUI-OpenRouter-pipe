@@ -165,10 +165,8 @@ from open_webui_openrouter_pipe.plugins.pipe_dashboard.dashboard_socket import (
     CONFIG_EVENT,
     DASHBOARD_EVENT,
     DENIED_EVENT,
-    SUB_EVENT,
-    _pipe_dashboard_sub,
+    admit_viewer,
     emit_config_changed,
-    register_socket_handler,
     viewers_room,
 )
 from conftest import arm_dashboard_pipe
@@ -292,22 +290,6 @@ def _make_mock_pipe():
 
 class TestPipeDashboardSub:
     @pytest.mark.asyncio
-    async def test_subscribe_no_user_denied(self, monkeypatch):
-        mock_sio = Mock()
-        mock_sio.enter_room = AsyncMock()
-        mock_sio.leave_room = AsyncMock()
-        mock_sio.emit = AsyncMock()
-        mock_sio.get_session = AsyncMock(side_effect=KeyError("Session not found"))
-        dashboard_socket._resync = False
-        _install_socket_stub(
-            monkeypatch, sio=mock_sio, get_user_id_from_session_pool=lambda sid: None,
-        )
-        _arm_dashboard(_plugin_on_pipe(), _plugin_on_pipe)
-        await _pipe_dashboard_sub("sid-anon", {"pipe": _PIPE_ID})
-        mock_sio.enter_room.assert_not_awaited()
-        assert dashboard_socket._resync is False
-
-    @pytest.mark.asyncio
     async def test_subscribe_denied_emits_denied(self, monkeypatch):
         mock_sio = Mock()
         mock_sio.enter_room = AsyncMock()
@@ -321,7 +303,7 @@ class TestPipeDashboardSub:
         monkeypatch.setattr(dashboard_socket,"resolve_user", AsyncMock(return_value=object()))
         monkeypatch.setattr(dashboard_socket,"can_view", AsyncMock(return_value=False))
         _arm_dashboard(_plugin_on_pipe(), _plugin_on_pipe)
-        await _pipe_dashboard_sub("sid-denied", {"pipe": _PIPE_ID})
+        await admit_viewer("sid-denied", _PIPE_ID, "user-1")
         mock_sio.enter_room.assert_not_awaited()
         mock_sio.leave_room.assert_awaited_with("sid-denied", _VIEWERS_ROOM)
         mock_sio.emit.assert_awaited_once_with(dashboard_socket.DENIED_EVENT, {}, room="sid-denied")
@@ -341,7 +323,7 @@ class TestPipeDashboardSub:
         monkeypatch.setattr(dashboard_socket, "resolve_user", fake_resolve_user)
         monkeypatch.setattr(dashboard_socket,"can_view", AsyncMock(return_value=True))
         _arm_dashboard(_plugin_on_pipe(), _plugin_on_pipe)
-        await _pipe_dashboard_sub("sid-authed", {"pipe": _PIPE_ID})
+        await admit_viewer("sid-authed", _PIPE_ID, "user-1")
         mock_sio.enter_room.assert_awaited_once_with("sid-authed", _VIEWERS_ROOM)
         assert dashboard_socket._resync is True
         # The resolver is async; a missing await hands resolve_user a coroutine, which
@@ -361,7 +343,7 @@ class TestPipeDashboardSub:
         monkeypatch.setattr(dashboard_socket,"resolve_user", AsyncMock(return_value=object()))
         monkeypatch.setattr(dashboard_socket,"can_view", AsyncMock(return_value=True))
         _arm_dashboard(_plugin_on_pipe(), _plugin_on_pipe)
-        await _pipe_dashboard_sub("sid-err", {"pipe": _PIPE_ID})
+        await admit_viewer("sid-err", _PIPE_ID, "user-1")
         assert dashboard_socket._resync is False
 
 class _ValveStore:
@@ -585,7 +567,7 @@ class TestViewerIdentityOutlivesTheSessionPool:
         monkeypatch.setattr(dashboard_socket, "resolve_user", AsyncMock(return_value=object()))
         monkeypatch.setattr(dashboard_socket, "can_view", AsyncMock(return_value=True))
         _arm_dashboard(_plugin_on_pipe(), _plugin_on_pipe)
-        await _pipe_dashboard_sub("sid-authed", {"pipe": _PIPE_ID})
+        await admit_viewer("sid-authed", _PIPE_ID, "user-1")
         mock_sio.save_session.assert_awaited_once_with(
             "sid-authed", {authz.VIEWER_ID_KEY: "user-1"})
 
@@ -602,33 +584,8 @@ class TestViewerIdentityOutlivesTheSessionPool:
         monkeypatch.setattr(dashboard_socket, "resolve_user", AsyncMock(return_value=object()))
         monkeypatch.setattr(dashboard_socket, "can_view", AsyncMock(return_value=False))
         _arm_dashboard(_plugin_on_pipe(), _plugin_on_pipe)
-        await _pipe_dashboard_sub("sid-denied", {"pipe": _PIPE_ID})
+        await admit_viewer("sid-denied", _PIPE_ID, "user-1")
         mock_sio.save_session.assert_not_awaited()
-
-
-class TestRegisterSocketHandler:
-    def test_registers_once(self, monkeypatch):
-        mock_sio = Mock()
-        dashboard_socket._registered = False
-        _install_socket_stub(monkeypatch, sio=mock_sio)
-        assert register_socket_handler() is True
-        assert register_socket_handler() is True
-        mock_sio.on.assert_called_once_with(SUB_EVENT, _pipe_dashboard_sub)
-        assert dashboard_socket._registered is True
-
-    def test_import_failure_returns_false(self, monkeypatch):
-        dashboard_socket._registered = False
-        _install_socket_stub(monkeypatch)
-        assert register_socket_handler() is False
-        assert dashboard_socket._registered is False
-
-    def test_sio_on_failure_returns_false(self, monkeypatch):
-        mock_sio = Mock()
-        mock_sio.on = Mock(side_effect=RuntimeError("no"))
-        dashboard_socket._registered = False
-        _install_socket_stub(monkeypatch, sio=mock_sio)
-        assert register_socket_handler() is False
-        assert dashboard_socket._registered is False
 
 
 class TestSocketHelpers:

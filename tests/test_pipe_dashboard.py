@@ -831,7 +831,6 @@ class TestDashboardShell:
         html = _build_dashboard_shell("dash-sock")
         assert "io(" in html
         assert '"/ws/socket.io"' in html
-        assert 'localStorage.getItem("token")' in html
         assert "openrouter:pipe_dashboard" in html
         assert "EventSource" not in html
         assert "/api/chat/completions" in html
@@ -871,36 +870,15 @@ class TestDashboardShell:
         assert "db-section" in html
 
     def test_dashboard_shell_call_action_and_denied(self):
-        """Shell exposes callAction (header-only bearer) + a denied listener."""
+        """Shell exposes callAction + a denied listener."""
         from open_webui_openrouter_pipe.plugins.pipe_dashboard.commands.dashboard_cmd import (
             _build_dashboard_shell,
         )
         html = _build_dashboard_shell("dash-act")
         assert "callAction" in html
         assert "/api/chat/completions" in html
-        assert "Authorization" in html and "Bearer" in html
         assert "openrouter:pipe_dashboard:denied" in html
         assert ".textContent" in html
-
-    def test_dashboard_shell_sub_in_user_join_ack(self):
-        """The stats subscribe is emitted inside the user-join ACK (race-safe).
-
-        Both properties the original pinned, on the payload form the shell now sends:
-        the sub carries the id of the install this panel belongs to (a worker serving
-        two copies resolves the sub against its own registrations, and refuses one it
-        cannot resolve), and it is still emitted inside the `user-join` ACK, after it.
-        """
-        from open_webui_openrouter_pipe.plugins.pipe_dashboard.commands.dashboard_cmd import (
-            _build_dashboard_shell,
-        )
-        html = _build_dashboard_shell("dash-ack", "pipe_this_panel_belongs_to")
-        assert 'sock.emit("user-join"' in html
-        sub = 'sock.emit("openrouter:pipe_dashboard:sub", {"pipe": "pipe_this_panel_belongs_to"})'
-        assert sub in html, (
-            "the subscribe no longer names the install it is for; a worker serving two "
-            "copies cannot tell which dashboard a socket asked to watch"
-        )
-        assert html.index('sock.emit("user-join"') < html.index(sub)
 
     def test_dashboard_shell_embeds_socketio_client(self):
         """The vendored socket.io UMD client is inlined in the head."""
@@ -924,15 +902,6 @@ class TestDashboardShell:
         assert "dash-btn-btn-connect" in html
         assert "sock.disconnect()" in html
         assert "sock.connect()" in html
-
-    def test_dashboard_shell_token_absent_note(self):
-        """Without a readable token the shell degrades to a static notice."""
-        from open_webui_openrouter_pipe.plugins.pipe_dashboard.commands.dashboard_cmd import (
-            _build_dashboard_shell,
-        )
-        html = _build_dashboard_shell("dash-static")
-        assert "iframe same-origin" in html
-        assert "setStatic" in html
 
     def test_dashboard_shell_renamed_headings(self):
         """Section headings use admin-friendly names."""

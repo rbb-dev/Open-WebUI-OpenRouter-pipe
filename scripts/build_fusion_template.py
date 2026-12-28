@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Prune scripts/fusion-live.html into the production template
-and inject it into fusion_embed.py between the GENERATED markers.
+and write it into fusion_embed.py as the _FUSION_TEMPLATE_HTML literal.
 
     python scripts/build_fusion_template.py
 """
@@ -16,8 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SOURCE_HTML = PROJECT_ROOT / "scripts" / "fusion-live.html"
 TARGET_PY = PROJECT_ROOT / "open_webui_openrouter_pipe" / "streaming" / "fusion_embed.py"
 
-BEGIN_MARKER = "# === BEGIN GENERATED TEMPLATE ==="
-END_MARKER = "# === END GENERATED TEMPLATE ==="
+TEMPLATE_START = "_FUSION_TEMPLATE_HTML = r'''"
 
 PRODUCTION_BOOTSTRAP = r'''
   var EVENTS = /*__FUSION_EVENTS_JSON__*/[];
@@ -32,27 +31,37 @@ PRODUCTION_BOOTSTRAP = r'''
       var wrap = host && host.closest && host.closest('[id^="message-"]');
       if (wrap) msgId = wrap.id.slice("message-".length);
     } catch(_e){}
-    function freshToken(){ try { return localStorage.getItem("token"); } catch(_e){ return null; } }
-    var token = freshToken();
-    if (!token) return;
+    var origin = "";
+    try { origin = parent.location.origin; } catch(_e){}
+    if (!origin || window.origin !== origin) return;
     var idleTimer = null;
     var finished = false;
+    var signInTries = 0;
     function connect(){
       if (typeof io === "undefined") return;
       try {
-        var origin = "";
-        try { origin = parent.location.origin; } catch(_e){ origin = ""; }
-        var sock = io(origin || undefined, { reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 5000, randomizationFactor: 0.5, path: "/ws/socket.io", transports: ["websocket", "polling"], auth: function(cb){ cb({ token: freshToken() }); } });
+        var sock = io(origin, { reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 5000, randomizationFactor: 0.5, path: "/ws/socket.io", transports: ["websocket", "polling"] });
+        function reconnectSoon(){
+          setTimeout(function(){ if (!finished && !sock.connected) sock.connect(); }, 3000);
+        }
         function armIdle(){
           if (idleTimer) { clearTimeout(idleTimer); }
           idleTimer = setTimeout(function(){ try { sock.disconnect(); } catch(_e){} }, finished ? 15000 : 600000);
         }
         sock.on("connect", function(){
           armIdle();
-          try { sock.emit("user-join", { auth: { token: freshToken() || token } }); } catch(_e){}
+          try {
+            sock.emit("user-join", {}, function(me){
+              if (me && me.id) { signInTries = 0; return; }
+              signInTries += 1;
+              sock.disconnect();
+              if (signInTries < 10) reconnectSoon();
+            });
+          } catch(_e){}
         });
-        sock.on("disconnect", function(){
+        sock.on("disconnect", function(reason){
           if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+          if (reason === "io server disconnect") reconnectSoon();
         });
         sock.on("events", function(payload){
           try {
@@ -698,18 +707,13 @@ def self_check(template: str) -> None:
 
 def inject(template: str) -> None:
     module_src = TARGET_PY.read_text(encoding="utf-8")
-    bi = module_src.find(BEGIN_MARKER)
-    ei = module_src.find(END_MARKER)
-    assert bi != -1, f"BEGIN marker not found in {TARGET_PY}"
-    assert ei != -1, f"END marker not found in {TARGET_PY}"
-    assert bi < ei, "BEGIN marker must precede END marker"
+    begin = module_src.find(TEMPLATE_START)
+    assert begin != -1, f"{TEMPLATE_START!r} not found in {TARGET_PY}"
+    body = begin + len(TEMPLATE_START)
+    end = module_src.find("'''", body)
+    assert end != -1, f"the template literal in {TARGET_PY} is not closed"
 
-    block = (
-        BEGIN_MARKER + "\n"
-        + "_FUSION_TEMPLATE_HTML = r'''" + template + "'''\n"
-        + END_MARKER
-    )
-    new_src = module_src[:bi] + block + module_src[ei + len(END_MARKER):]
+    new_src = module_src[:body] + template + module_src[end:]
     TARGET_PY.write_text(new_src, encoding="utf-8")
 
 

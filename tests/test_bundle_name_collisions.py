@@ -130,7 +130,7 @@ def test_no_annotated_global_is_defined_by_two_modules():
 
     ``_get_pipe: Any = None`` was declared by both dashboard_socket and http_routes;
     the package keeps two namespaces, the bundle keeps one, so ``set_pipe_getter`` and
-    ``register_socket_handler`` wrote to the same variable only in the shipped artifact.
+    ``register_dashboard_pipe`` wrote to the same variable only in the shipped artifact.
     Renaming one fixed it. This fails the moment the shape comes back.
 
     Independent of the build gate on purpose: that gate only fires while

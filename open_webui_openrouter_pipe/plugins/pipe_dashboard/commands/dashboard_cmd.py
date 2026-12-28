@@ -13,8 +13,6 @@ from ..dashboard_socket import (
     CONFIG_EVENT,
     DASHBOARD_EVENT,
     DENIED_EVENT,
-    SUB_EVENT,
-    register_socket_handler,
 )
 from ..update_tab_assets import UPDATE_TAB_CSS, UPDATE_TAB_JS
 
@@ -27,6 +25,8 @@ _PD_WATCH_MS = 5000
 _PD_ACTION_MS = 30000
 _PD_SOCKET_READY_MS = 15000
 _PD_LONG_ACTION_MS = 600000
+_PD_SIGN_IN_RETRY_MS = 3000
+_PD_SIGN_IN_TRIES = 10
 
 
 def _safe(val: Any) -> str:
@@ -36,6 +36,7 @@ def _safe(val: Any) -> str:
 _PD_CSS = """\
 /* Light-mode defaults */
 :root {
+  color-scheme: light;
   --text: #1e293b;
   --text-dim: #475569;
   --text-muted: #64748b;
@@ -51,6 +52,7 @@ _PD_CSS = """\
 }
 /* Dark override — mirrors OWUI .dark class from parent */
 :root.dark {
+  color-scheme: dark;
   --text: #e2e8f0;
   --text-dim: #94a3b8;
   --text-muted: #64748b;
@@ -1686,15 +1688,14 @@ def _build_dashboard_shell(dash_id: str, pipe_id: str = "") -> str:
     var LONG_ACTIONS = {{ update_apply: 1, update_restore: 1 }};
 
     function panelRequest(req, ms) {{
-      var token = freshToken();
-      if (!token) return Promise.reject("no token");
+      if (!onOpenWebUIsOrigin()) return Promise.reject("no sign-in");
       var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
       var timer = setTimeout(function() {{ if (ctl) ctl.abort(); }}, ms);
       var wrapped = {{}};
       wrapped["{PANEL_REQUEST_KEY}"] = req;
       return fetch("/api/chat/completions", {{
         method: "POST",
-        headers: {{ "Content-Type": "application/json", "Authorization": "Bearer " + token }},
+        headers: {{ "Content-Type": "application/json" }},
         body: JSON.stringify({{
           model: "{pid}.pipe-dashboard",
           stream: false,
@@ -1737,11 +1738,10 @@ def _build_dashboard_shell(dash_id: str, pipe_id: str = "") -> str:
     }}
 
     function httpCallAction(name, args) {{
-      var token = freshToken();
-      if (!token) return Promise.reject("no token");
+      if (!onOpenWebUIsOrigin()) return Promise.reject("no sign-in");
       return fetch("/api/pipe/dashboard/action", {{
         method: "POST",
-        headers: {{ "Content-Type": "application/json", "Authorization": "Bearer " + token }},
+        headers: {{ "Content-Type": "application/json" }},
         body: JSON.stringify({{ action: name, args: args || {{}}, pipe: "{pid}" }})
       }}).then(function(r) {{ return r.json(); }});
     }}
@@ -1816,32 +1816,50 @@ def _build_dashboard_shell(dash_id: str, pipe_id: str = "") -> str:
       }}, {_PD_WATCH_MS});
     }}
 
-    function freshToken() {{
-      try {{ return localStorage.getItem("token"); }} catch (e) {{ return null; }}
+    function onOpenWebUIsOrigin() {{
+      try {{ return window.origin === parent.location.origin; }} catch (e) {{ return false; }}
+    }}
+
+    var signInTries = 0;
+    var reconnectTimer = null;
+
+    function stopReconnect() {{
+      if (reconnectTimer) {{ clearTimeout(reconnectTimer); reconnectTimer = null; }}
+    }}
+
+    function reconnectSoon() {{
+      stopReconnect();
+      setReconnecting();
+      reconnectTimer = setTimeout(function() {{
+        reconnectTimer = null;
+        if (sock && !sock.connected) sock.connect();
+      }}, {_PD_SIGN_IN_RETRY_MS});
+    }}
+
+    function retrySignIn() {{
+      signInTries += 1;
+      try {{ sock.disconnect(); }} catch (e) {{}}
+      if (signInTries < {_PD_SIGN_IN_TRIES}) {{ reconnectSoon(); return; }}
+      signInTries = 0;
+      setReplayed('Open WebUI did not recognise your sign-in. Reload the page, then press Connect.');
     }}
 
     function connectDashboard() {{
       if (typeof io === "undefined") {{ setStatic('Live updates unavailable (socket client missing).'); return; }}
-      var token = freshToken();
-      if (!token) {{ setStatic('Live updates require Open WebUI\\'s iframe same-origin setting (Settings \\u2192 Interface).'); return; }}
-      var origin = "";
-      try {{ origin = parent.location.origin; }} catch (e) {{ origin = ""; }}
-      sock = io(origin || undefined, {{ reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 5000, randomizationFactor: 0.5, path: "/ws/socket.io", transports: ["websocket", "polling"], auth: function(cb) {{ cb({{ token: freshToken() }}); }} }});
+      if (!onOpenWebUIsOrigin()) {{ setStatic('Live updates require Open WebUI\\'s "iframe Sandbox Allow Same Origin" setting (Settings \\u2192 Preferences \\u2192 Previews).'); return; }}
+      sock = io(parent.location.origin, {{ reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 5000, randomizationFactor: 0.5, path: "/ws/socket.io", transports: ["websocket", "polling"] }});
       sock.on("connect", function() {{
         if (hbTimer) {{ clearInterval(hbTimer); hbTimer = null; }}
         hbTimer = setInterval(function() {{
           try {{ if (sock && sock.connected) sock.emit("heartbeat", {{}}); }} catch (e) {{}}
         }}, {_PD_HEARTBEAT_MS});
         try {{
-          sock.emit("user-join", {{ auth: {{ token: freshToken() || token }} }}, function(me) {{
-            var uid = me && typeof me.id === "string" ? me.id : "";
-            if (uid) {{
-              socketJoined(sock.id);
-              startSignUp();
-              startWatch();
-            }} else {{
-              try {{ sock.emit("{SUB_EVENT}", {{"pipe": "{pid}"}}); }} catch (e) {{}}
-            }}
+          sock.emit("user-join", {{}}, function(me) {{
+            if (!me || typeof me.id !== "string" || !me.id) {{ retrySignIn(); return; }}
+            signInTries = 0;
+            socketJoined(sock.id);
+            startSignUp();
+            startWatch();
           }});
         }} catch (e) {{}}
       }});
@@ -1868,7 +1886,9 @@ def _build_dashboard_shell(dash_id: str, pipe_id: str = "") -> str:
         if (hbTimer) {{ clearInterval(hbTimer); hbTimer = null; }}
         stopSignUpTimers();
         joinedSid = null;
-        if (reason === "io client disconnect" || reason === "io server disconnect") setDisconnected(); else setReconnecting();
+        if (reason === "io client disconnect") setDisconnected();
+        else if (reason === "io server disconnect") reconnectSoon();
+        else setReconnecting();
       }});
       sock.on("connect_error", function() {{
         if (!gotData) setError('Live updates unavailable (socket connection failed)');
@@ -1878,6 +1898,7 @@ def _build_dashboard_shell(dash_id: str, pipe_id: str = "") -> str:
     $(ID + '-btn-disconnect').addEventListener('click', function() {{
       if (hbTimer) {{ clearInterval(hbTimer); hbTimer = null; }}
       stopSignUpTimers();
+      stopReconnect();
       if (sock) sock.disconnect();
       setDisconnected();
     }});
@@ -1886,6 +1907,7 @@ def _build_dashboard_shell(dash_id: str, pipe_id: str = "") -> str:
       $(ID + '-status').style.color = '#64748b';
       $(ID + '-btn-disconnect').style.display = '';
       $(ID + '-btn-connect').style.display = 'none';
+      signInTries = 0;
       if (sock) sock.connect(); else connectDashboard();
     }});
 
@@ -1913,11 +1935,10 @@ def _build_dashboard_shell(dash_id: str, pipe_id: str = "") -> str:
 
 @register_command("dashboard", summary="Open the live, multi-tab admin dashboard and config editor", category="Diagnostics", usage="dashboard")
 async def handle_dashboard(ctx: CommandContext) -> str:
-    register_socket_handler()
     dash_id = "dash-" + secrets.token_hex(8)
     pipe_id = str(getattr(getattr(ctx, "pipe", None), "id", "") or "")
     await ctx.emit_html(_build_dashboard_shell(dash_id, pipe_id))
     return (
         "Live dashboard rendered above. If no panel appears, enable iframe embeds "
-        "(Open WebUI Settings → Interface → iframe sandbox allow same origin)."
+        "(Open WebUI Settings → Preferences → iframe Sandbox Allow Same Origin)."
     )

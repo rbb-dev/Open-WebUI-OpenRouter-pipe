@@ -961,7 +961,7 @@ def _reset_filter_pass_accumulators():
 
 _DASHBOARD_SOCKET_MODULES = (
     ("open_webui_openrouter_pipe.plugins.pipe_dashboard.dashboard_socket",
-     ("_pipe_getters", "_registered", "_resync")),
+     ("_pipe_getters", "_resync")),
     ("open_webui_openrouter_pipe.plugins.pipe_dashboard.http_routes",
      ("_routes_get_pipes",)),
     ("open_webui_openrouter_pipe.plugins.pipe_dashboard.dashboard_publisher",
@@ -971,7 +971,7 @@ _DASHBOARD_SOCKET_MODULES = (
 # in place at both ends of every test and never saved and restored -- a saved dict is
 # the same object the test mutated, so restoring it would put the arming straight back.
 _DASHBOARD_SOCKET_CONTAINERS = ("_pipe_getters", "_routes_get_pipes", "_pd_snapshot_getters")
-_DASHBOARD_SOCKET_UNSET = {"_registered": False, "_resync": False}
+_DASHBOARD_SOCKET_UNSET = {"_resync": False}
 
 
 def arm_dashboard_pipe(pipe: Any, *, get_pipe: Any = None, snapshot_getter: Any = None) -> str:
@@ -1034,16 +1034,15 @@ def _reset_dashboard_socket_state():
 
     The dashboard binds three registries keyed by `Pipe.id` -- `_pipe_getters` in
     `dashboard_socket`, `_routes_get_pipes` in `http_routes`, `_pd_snapshot_getters` in
-    `dashboard_publisher` -- and holds two process-wide flags beside them, `_registered`
-    and `_resync` in `dashboard_socket`. The bindings are keyed so two installed copies
-    of the pipe each reach their own admin; the flags stay process-wide because
-    `_registered` guards one `sio.on(SUB_EVENT, ...)` for the process and `_resync` is a
-    tick signal carrying no viewer state or data.
+    `dashboard_publisher` -- and holds one process-wide flag beside them, `_resync` in
+    `dashboard_socket`. The bindings are keyed so two installed copies of the pipe each
+    reach their own admin; the flag stays process-wide because it is a tick signal
+    carrying no viewer state or data.
 
     Nothing in the package clears any of them, which is right for a live worker -- a
     socket gate must stay bound to the pipe it was bound to -- and wrong for a test
     process, where the bound pipe is drained and closed by the time the next test runs.
-    This fixture repairs all five at BOTH ends of every test, and no test module restores
+    This fixture repairs all four at BOTH ends of every test, and no test module restores
     any of them itself: a test that writes one of these is relying on the repair below,
     not on a fixture of its own.
 
@@ -1055,13 +1054,10 @@ def _reset_dashboard_socket_state():
     `_teardown_epoch` is deliberately NOT reset. `set_pipe_getter` and
     `clear_fresh_dispatch` both increment it, and its whole job is to be monotonic ACROSS
     a teardown: zeroing it per test makes a reconcile arm computed under one test read as
-    un-armed under the next. Resetting it to `True`-ish is the other trap: `_registered` is
-    restored, never re-armed.
+    un-armed under the next.
 
-    The two flags are saved and restored at teardown; the three registries are only
-    cleared. A bundle may have set `_registered = True` at import and clobbering that
-    breaks the bundle tier, while a restored registry would be the very object the test
-    just wrote to. BOTH ends, as `_reset_package_caches` records: the setup end discards
+    The flag is saved and restored at teardown; the three registries are only cleared: a
+    restored registry would be the very object the test just wrote to. BOTH ends, as `_reset_package_caches` records: the setup end discards
     whatever a finalizer ordering put back, the teardown end stops this test's arm
     poisoning the next.
 
@@ -1141,9 +1137,9 @@ def _reset_module_state_containers():
     `_reset_warn_latches` uses: a module no test imported has no container to clear,
     and a no-plugins bundle has no `plugins/pipe_dashboard` at all.
 
-    It cannot reach the two SINGLES in `_reset_dashboard_socket_state` above, and that
-    is the split between the two fixtures: `dashboard_socket._registered` and
-    `._resync` are bools, and this fixture empties only containers. The three per-pipe
+    It cannot reach the SINGLE in `_reset_dashboard_socket_state` above, and that
+    is the split between the two fixtures: `dashboard_socket._resync` is a bool, and
+    this fixture empties only containers. The three per-pipe
     registries that fixture also repairs (`_pipe_getters`, `_routes_get_pipes`,
     `_pd_snapshot_getters`) are not listed here either: a name in both places would be
     reset by two fixtures. The filter retire pass's three accumulators are the same

@@ -21,7 +21,6 @@ logger = logging.getLogger(__name__)
 
 VIEWERS_ROOM_PREFIX = "pipe_dashboard_viewers"
 DASHBOARD_EVENT = "openrouter:pipe_dashboard"
-SUB_EVENT = "openrouter:pipe_dashboard:sub"
 DENIED_EVENT = "openrouter:pipe_dashboard:denied"
 CONFIG_EVENT = "openrouter:pipe_dashboard:config"
 
@@ -38,7 +37,6 @@ def new_config_change() -> str:
     return f"{os.getpid()}-{_config_change_n}"
 
 
-_registered = False
 _resync = False
 _pipe_getters: dict[str, Any] = {}
 
@@ -111,11 +109,7 @@ async def _evict_every_viewer(pipe_id: str) -> None:
         await _evict(sio, sid, "dashboard disabled", pipe_id)
 
 
-async def _pipe_dashboard_sub(sid: str, data: Any = None) -> None:
-    await admit_viewer(sid, str((data or {}).get("pipe") or ""))
-
-
-async def admit_viewer(sid: str, pipe_id: str, user_id: str | None = None) -> bool:
+async def admit_viewer(sid: str, pipe_id: str, user_id: str) -> bool:
     global _resync
     from .cluster import ensure_dashboard_pipe, record_viewer
 
@@ -148,8 +142,7 @@ async def admit_viewer(sid: str, pipe_id: str, user_id: str | None = None) -> bo
         except Exception:
             logger.debug("pipe_dashboard disabled-notice emit failed for sid=%s", sid, exc_info=True)
         return False
-    uid = user_id or await resolve_socket_user_id(sid)
-    user = await resolve_user(uid)
+    user = await resolve_user(user_id)
     if not await can_view(user, pipe):
         try:
             from open_webui.socket.main import sio
@@ -165,10 +158,9 @@ async def admit_viewer(sid: str, pipe_id: str, user_id: str | None = None) -> bo
     except Exception:
         logger.debug("pipe_dashboard sub failed for sid=%s", sid, exc_info=True)
         return False
-    if uid:
-        if _socket_is_here(sio, sid):
-            await remember_socket_user_id(sid, uid)
-        await record_viewer(pipe_id, sid, uid)
+    if _socket_is_here(sio, sid):
+        await remember_socket_user_id(sid, user_id)
+    await record_viewer(pipe_id, sid, user_id)
     _resync = True
     return True
 
@@ -350,30 +342,10 @@ def clear_socket_pipe_getter(instance: Any, name: str, pipe_id: str) -> None:
         _pipe_getters.pop(pipe_id, None)
 
 
-def register_socket_handler(pipe_id: str = "", get_pipe: Any = None) -> bool:
-    global _registered
+def register_dashboard_pipe(pipe_id: str, get_pipe: Any) -> None:
     if get_pipe is not None and pipe_id:
         _pipe_getters[pipe_id] = get_pipe
     register_valve_event_sink()
-    if _registered:
-        return True
-    try:
-        from open_webui.socket.main import sio
-    except Exception:
-        _level = warn_level(_warned_import_sites, 'register')
-        logger.log(
-            _level,
-            "pipe_dashboard: OWUI socket unavailable; the live dashboard cannot start",
-            exc_info=True,
-        )
-        return False
-    try:
-        sio.on(SUB_EVENT, _pipe_dashboard_sub)
-    except Exception:
-        logger.debug("pipe_dashboard socket handler registration failed", exc_info=True)
-        return False
-    _registered = True
-    return True
 
 
 def consume_resync() -> bool:
@@ -498,4 +470,4 @@ async def reauthorize_local_viewers(pipe_id: str) -> bool | None:
     return enabled
 
 
-register_socket_handler()
+register_valve_event_sink()

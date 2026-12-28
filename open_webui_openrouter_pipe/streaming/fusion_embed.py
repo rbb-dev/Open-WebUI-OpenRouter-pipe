@@ -16,6 +16,7 @@ _FUSION_TEMPLATE_HTML = r'''<!DOCTYPE html>
 <style>
 
 :root{
+  color-scheme:light;
   --surface:        rgba(255,255,255,0.66);
   --surface-2:      rgba(255,255,255,0.92);
   --sunken:         rgba(15,23,42,0.035);
@@ -45,6 +46,7 @@ _FUSION_TEMPLATE_HTML = r'''<!DOCTYPE html>
   --evidence:#c2410c; --evidence-soft:rgba(234,88,12,0.10); --evidence-line:rgba(234,88,12,0.28);
 }
 :root.dark{
+  color-scheme:dark;
   --surface:        rgba(255,255,255,0.035);
   --surface-2:      rgba(255,255,255,0.05);
   --sunken:         rgba(0,0,0,0.18);
@@ -1306,27 +1308,37 @@ body{
       var wrap = host && host.closest && host.closest('[id^="message-"]');
       if (wrap) msgId = wrap.id.slice("message-".length);
     } catch(_e){}
-    function freshToken(){ try { return localStorage.getItem("token"); } catch(_e){ return null; } }
-    var token = freshToken();
-    if (!token) return;
+    var origin = "";
+    try { origin = parent.location.origin; } catch(_e){}
+    if (!origin || window.origin !== origin) return;
     var idleTimer = null;
     var finished = false;
+    var signInTries = 0;
     function connect(){
       if (typeof io === "undefined") return;
       try {
-        var origin = "";
-        try { origin = parent.location.origin; } catch(_e){ origin = ""; }
-        var sock = io(origin || undefined, { reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 5000, randomizationFactor: 0.5, path: "/ws/socket.io", transports: ["websocket", "polling"], auth: function(cb){ cb({ token: freshToken() }); } });
+        var sock = io(origin, { reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 5000, randomizationFactor: 0.5, path: "/ws/socket.io", transports: ["websocket", "polling"] });
+        function reconnectSoon(){
+          setTimeout(function(){ if (!finished && !sock.connected) sock.connect(); }, 3000);
+        }
         function armIdle(){
           if (idleTimer) { clearTimeout(idleTimer); }
           idleTimer = setTimeout(function(){ try { sock.disconnect(); } catch(_e){} }, finished ? 15000 : 600000);
         }
         sock.on("connect", function(){
           armIdle();
-          try { sock.emit("user-join", { auth: { token: freshToken() || token } }); } catch(_e){}
+          try {
+            sock.emit("user-join", {}, function(me){
+              if (me && me.id) { signInTries = 0; return; }
+              signInTries += 1;
+              sock.disconnect();
+              if (signInTries < 10) reconnectSoon();
+            });
+          } catch(_e){}
         });
-        sock.on("disconnect", function(){
+        sock.on("disconnect", function(reason){
           if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+          if (reason === "io server disconnect") reconnectSoon();
         });
         sock.on("events", function(payload){
           try {

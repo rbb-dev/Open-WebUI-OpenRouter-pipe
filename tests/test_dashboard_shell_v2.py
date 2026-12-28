@@ -408,31 +408,6 @@ def test_denial_message_does_not_claim_revocation_for_the_never_authorized():
     assert "not authorized" in never_had
 
 
-def test_credentials_are_read_at_handshake_not_at_render():
-    """A captured token literal is replayed forever; a function form is re-invoked per
-    handshake, so a rotated token reaches the server."""
-    import re
-
-    js = _own_js()
-    assert "function freshToken()" in js
-    # Bind the assertion to the handshake callback body. The old needle looked for
-    # "auth: { token: token }", which the function form does not spell, so a callback
-    # closing over the render-time token was invisible to it.
-    handshake = re.search(r"auth:\s*function\s*\(cb\)\s*\{\s*cb\(\{\s*token:\s*([^}]+?)\s*\}\)", js)
-    assert handshake is not None, "handshake auth is not a function form"
-    assert handshake.group(1).strip().startswith("freshToken()"), "handshake replays a captured token"
-    join = re.search(r'user-join",\s*\{\{?\s*auth:\s*\{\{?\s*token:\s*([^}]+?)\s*\}\}?', js)
-    assert join is not None, "user-join payload not found"
-    # startswith, not "in": `token || freshToken()` lets the render-time token win.
-    assert join.group(1).strip().startswith("freshToken()"), "the captured token wins the fallback"
-
-    # And the helper must actually read storage every call, holding nothing between them.
-    body = _js_fn_body(js, "freshToken")
-    assert 'localStorage.getItem("token")' in body, "freshToken does not read storage"
-    assert re.search(r"[^=!<>]=(?!=)", body) is None, \
-        "freshToken keeps state across calls, so a rotated token never reaches the server"
-
-
 # ── Replayed panels must not silently pin the publisher ──
 
 

@@ -106,7 +106,7 @@ def _as(monkeypatch, user_id="u1", role="user", **kwargs):
         user=SimpleNamespace(id=user_id, role=role, email=f"{user_id}@example.com"),
         **kwargs,
     )
-    return {"Authorization": f"Bearer {token_for(user_id)}"}
+    return {"Cookie": f"token={token_for(user_id)}", "Sec-Fetch-Site": "same-origin"}
 
 
 def _auth_probe(monkeypatch, *, user_id="u1", role="user", **kwargs):
@@ -129,7 +129,7 @@ def _auth_probe(monkeypatch, *, user_id="u1", role="user", **kwargs):
         return {"id": request.state.user.id}
 
     client = TestClient(app, raise_server_exceptions=False)
-    return client, {"Authorization": f"Bearer {token_for(user_id)}"}
+    return client, {"Cookie": f"token={token_for(user_id)}", "Sec-Fetch-Site": "same-origin"}
 
 
 def _req(headers=None, app_redis=None, user=None):
@@ -144,23 +144,28 @@ def _req(headers=None, app_redis=None, user=None):
     return r
 
 
-def test_bearer_missing_header_401(monkeypatch):
+def test_a_request_without_a_login_is_refused(monkeypatch):
     client, _ = _auth_probe(monkeypatch)
-    resp = client.get("/probe")
+    resp = client.get("/probe", headers={"Sec-Fetch-Site": "same-origin"})
     assert resp.status_code == 401, resp.text
 
 
-def test_bearer_cookie_ignored_401(monkeypatch):
-    """The header guard is the whole of the header-only property, now."""
-    client, _ = _auth_probe(monkeypatch)
-    client.cookies.set("token", "abc")
-    resp = client.get("/probe")
-    assert resp.status_code == 401, resp.text
+def test_the_login_cookie_sent_by_another_site_is_refused(monkeypatch):
+    client, header = _auth_probe(monkeypatch)
+    resp = client.get("/probe", headers={**header, "Sec-Fetch-Site": "cross-site"})
+    assert resp.status_code == 403, resp.text
 
 
-def test_bearer_valid_header(monkeypatch):
+def test_the_login_cookie_from_open_webuis_own_page_is_accepted(monkeypatch):
     client, header = _auth_probe(monkeypatch)
     resp = client.get("/probe", headers=header)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"id": "u1"}
+
+
+def test_a_program_that_sends_its_own_login_token_is_accepted(monkeypatch):
+    client, _ = _auth_probe(monkeypatch)
+    resp = client.get("/probe", headers={"Authorization": f"Bearer {token_for('u1')}"})
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"id": "u1"}
 
@@ -173,7 +178,7 @@ def test_bearer_revoked_401(monkeypatch):
 
 def test_bearer_bad_token_401_not_500(monkeypatch):
     client, _ = _auth_probe(monkeypatch)
-    resp = client.get("/probe", headers={"Authorization": "Bearer x"})
+    resp = client.get("/probe", headers={"Cookie": "token=x", "Sec-Fetch-Site": "same-origin"})
     assert resp.status_code == 401, resp.text
 
 

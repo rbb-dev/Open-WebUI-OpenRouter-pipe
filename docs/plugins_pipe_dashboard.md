@@ -315,8 +315,8 @@ A tab reacts according to its edit state:
 ## Requirements
 
 **The interactive dashboard requires the iframe sandbox setting.** Open WebUI's **Settings →
-Interface → iframe sandbox allow same origin** must be enabled. Without it the embedded page runs
-with an opaque origin and cannot read the sign-in token, so every server-backed tab — Config,
+Preferences → iframe Sandbox Allow Same Origin** must be enabled. Without it the embedded page runs
+with an opaque origin, for which Open WebUI does not honour the login, so every server-backed tab — Config,
 Usage, and Update, as well as the live feed — fails to load or act (the Update tab says so
 explicitly and points at this setting). Native browser dialogs are additionally unavailable in the
 sandbox regardless of settings, which is why every confirmation in the dashboard uses inline

@@ -490,26 +490,6 @@ def test_synthesis_lifecycle_bakes_milestone_and_augments_reasoning():
 # ── Socket lifetime: a finished deliberation must not hold a connection ──
 
 
-def _js_fn_body(js: str, name: str) -> str:
-    """The body of a JS function declaration, by brace matching.
-
-    An identifier appearing says nothing about what it does: a ``freshToken`` that
-    memoises its first read satisfies every name-based check while replaying the
-    render-time token on every reconnect forever.
-    """
-    start = js.index("function " + name)
-    open_brace = js.index("{", start)
-    depth = 0
-    for i in range(open_brace, len(js)):
-        if js[i] == "{":
-            depth += 1
-        elif js[i] == "}":
-            depth -= 1
-            if depth == 0:
-                return js[open_brace + 1:i]
-    raise AssertionError(f"unbalanced braces in {name}")
-
-
 def _socket_block(html: str) -> str:
     """The bootstrap's socket IIFE, up to the point it actually dials out."""
     return html[html.index("fusionLiveSocket"):html.index("io(origin")]
@@ -595,28 +575,6 @@ def test_fusion_socket_does_not_heartbeat():
     html = build_fusion_embed_html(FusionDeliberationState(), final=False)
     assert "heartbeat" not in html.replace('emitReserved("heartbeat")', "")
     assert "hbTimer" not in html
-
-
-def test_fusion_credentials_are_read_at_handshake():
-    import re
-
-    html = build_fusion_embed_html(FusionDeliberationState(), final=False)
-    assert "auth: function(cb)" in html
-    assert "auth: { token: token }" not in html
-
-    # The helper must read storage on every call and hold nothing between them.
-    body = _js_fn_body(html, "freshToken")
-    assert 'localStorage.getItem("token")' in body, "freshToken does not read storage"
-    assert re.search(r"[^=!<>]=(?!=)", body) is None, \
-        "freshToken keeps state across calls, so a rotated token never reaches the server"
-
-    # And the fresh read must win the fallback, not lose to the captured value.
-    handshake = re.search(r"auth:\s*function\(cb\)\{\s*cb\(\{\s*token:\s*([^}]+?)\s*\}\)", html)
-    assert handshake is not None, "handshake auth is not a function form"
-    assert handshake.group(1).strip().startswith("freshToken()")
-    join = re.search(r'user-join",\s*\{\s*auth:\s*\{\s*token:\s*([^}]+?)\s*\}', html)
-    assert join is not None, "user-join payload not found"
-    assert join.group(1).strip().startswith("freshToken()"), "the captured token wins the fallback"
 
 
 def _names(html: str):

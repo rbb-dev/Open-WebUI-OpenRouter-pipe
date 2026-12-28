@@ -154,10 +154,9 @@ UPDATE_TAB_JS = """
       }).catch(function (reason) {
         updSetBusy(false);
         if (quiet) return;
-        updSetMsg(reason === 'no token'
-          ? 'Could not read the sign-in token. If reloading this page does not help, enable '
-            + 'Settings \\u2192 Interface \\u2192 iframe sandbox: allow same origin \\u2014 the '
-            + 'dashboard needs it to authenticate.'
+        updSetMsg(reason === 'no sign-in'
+          ? 'The dashboard cannot use your sign-in from here. Turn on Settings \\u2192 Preferences '
+            + '\\u2192 iframe Sandbox Allow Same Origin, then reload this page.'
           : 'Could not reach the Open WebUI server. Check your connection and try again.', true);
       });
     }
@@ -338,10 +337,9 @@ UPDATE_TAB_JS = """
         updFetch(true, true);
       }).catch(function (reason) {
         updSetBusy(false);
-        updSetMsg(reason === 'no token'
-          ? 'Could not read the sign-in token. If reloading this page does not help, enable '
-            + 'Settings \\u2192 Interface \\u2192 iframe sandbox: allow same origin \\u2014 the '
-            + 'dashboard needs it to authenticate.'
+        updSetMsg(reason === 'no sign-in'
+          ? 'The dashboard cannot use your sign-in from here. Turn on Settings \\u2192 Preferences '
+            + '\\u2192 iframe Sandbox Allow Same Origin, then reload this page.'
           : 'Could not reach the Open WebUI server \\u2014 the operation may still be running. Press Check now in a minute.', true);
         updFetch(true, true);
       });

@@ -34,6 +34,7 @@ import sys
 import types
 from typing import Any
 from unittest.mock import AsyncMock
+from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPBearer
@@ -69,6 +70,29 @@ def token_for(user_id: str) -> str:
     import jwt
 
     return jwt.encode({"id": user_id}, SIGNING_KEY, algorithm="HS256")
+
+
+def _sessions_module() -> types.ModuleType:
+    """Open WebUI 0.14.3 `utils/sessions.py::same_origin` and `require_same_origin`, with no `webui.url` saved."""
+    sessions: Any = types.ModuleType("open_webui.utils.sessions")
+
+    async def same_origin(request: Request) -> bool:
+        site = request.headers.get("sec-fetch-site")
+        origin = request.headers.get("origin")
+        if site == "same-origin" and origin != "null":
+            return True
+        if site or not origin or origin == "null":
+            return False
+        expected = urlsplit(str(request.base_url))
+        return origin == f"{expected.scheme}://{expected.netloc}"
+
+    async def require_same_origin(request: Request) -> None:
+        if not await same_origin(request):
+            raise HTTPException(403, "Invalid request origin.")
+
+    sessions.same_origin = same_origin
+    sessions.require_same_origin = require_same_origin
+    return sessions
 
 
 def install_open_webui_auth(
@@ -196,5 +220,6 @@ def install_open_webui_auth(
     if trusted_header is not None:
         monkeypatch.setattr(env_module(), TRUSTED_EMAIL_HEADER, trusted_header, raising=False)
     monkeypatch.setitem(sys.modules, "open_webui.utils.auth", auth)
+    monkeypatch.setitem(sys.modules, "open_webui.utils.sessions", _sessions_module())
     monkeypatch.setitem(sys.modules, "open_webui.models.users", users_mod)
     return auth

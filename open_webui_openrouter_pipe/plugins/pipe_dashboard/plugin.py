@@ -24,7 +24,7 @@ from .dashboard_publisher import (
     run_dashboard_publisher,
     set_snapshot_getter,
 )
-from .dashboard_socket import clear_socket_pipe_getter, register_socket_handler
+from .dashboard_socket import clear_socket_pipe_getter, register_dashboard_pipe
 from .http_routes import (
     _plugins_enabled,
     clear_fresh_dispatch,
@@ -302,7 +302,7 @@ class PipeDashboardPlugin(PluginBase):
 
     def _re_register_registrations(self, get_pipe: Any) -> None:
         pipe_id = str(getattr(get_pipe(), "id", "") or "")
-        register_socket_handler(pipe_id, get_pipe)
+        register_dashboard_pipe(pipe_id, get_pipe)
         set_pipe_getter(pipe_id, get_pipe)
         set_snapshot_getter(pipe_id, self._live_snapshot)
         register_action_route()
@@ -430,7 +430,7 @@ class PipeDashboardPlugin(PluginBase):
         models.append({"id": _PIPE_DASHBOARD_MODEL_ID, "name": _display_name})
         get_pipe = getattr(self, "_get_pipe", None)
         pipe_id = self._registration_pipe_id()
-        register_socket_handler(pipe_id, get_pipe)
+        register_dashboard_pipe(pipe_id, get_pipe)
         if get_pipe is not None:
             self._re_register_registrations(get_pipe)
 

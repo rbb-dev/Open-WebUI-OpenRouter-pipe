@@ -46,7 +46,7 @@ def _plugin_system_saved_on(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _open_webui_reads_the_authorization_header(monkeypatch):
+def _open_webui_answers_for_the_signed_in_admin(monkeypatch):
     install_open_webui_auth(monkeypatch, user=_ADMIN)
 
 
@@ -140,7 +140,7 @@ def _panel_body(pipe: Pipe, request: dict) -> dict:
     }
 
 
-_PANEL_HEADERS = {"Authorization": "Bearer panel-token-of-admin-1"}
+_PANEL_HEADERS = {"Cookie": "token=login-cookie-of-admin-1", "Sec-Fetch-Site": "same-origin"}
 
 
 def _http_request(headers: dict[str, str]) -> Request:
@@ -203,7 +203,7 @@ async def test_after_a_pipe_update_the_worker_that_loaded_the_new_copy_still_ans
         await _closed(old)
         _open_webui_hands_out(monkeypatch, new)
         if entry == "sign-up":
-            await dashboard_socket._pipe_dashboard_sub("sid-1", {"pipe": new.id})
+            await dashboard_socket.admit_viewer("sid-1", new.id, "admin-1")
             sio.enter_room.assert_any_await("sid-1", dashboard_socket.viewers_room(new.id))
             assert not [
                 call for call in sio.emit.await_args_list
@@ -223,7 +223,7 @@ async def test_after_a_pipe_update_the_worker_that_loaded_the_new_copy_still_ans
                 response = await client.post(
                     http_routes._ACTION_PATH,
                     json={"action": "whoami", "args": {}, "pipe": new.id},
-                    headers={"Authorization": f"Bearer {token_for('admin-1')}"},
+                    headers={"Cookie": f"token={token_for('admin-1')}", "Sec-Fetch-Site": "same-origin"},
                 )
             assert (response.status_code, response.json()) == (
                 200,
@@ -255,6 +255,23 @@ async def test_a_panel_on_any_worker_is_answered_through_open_webuis_chat_route_
             _dispatcher_reporting_who_it_served(monkeypatch)
             reply = await _panel_reply(pipe, {"op": "act", "sid": "sid-elsewhere", "action": "whoami", "args": {}})
             assert reply == {"status": 200, "body": {"ok": True, "result": {"action": "whoami", "user": "admin-1"}}}
+    finally:
+        await pipe.close()
+
+
+@pytest.mark.asyncio
+async def test_a_program_with_its_own_login_token_and_live_socket_is_answered_like_a_panel(monkeypatch):
+    _socket_layer(monkeypatch, get_user_id_from_session_pool=lambda sid: "admin-1" if sid == "sid-1" else None)
+    cluster = importlib.import_module("open_webui_openrouter_pipe.plugins.pipe_dashboard.cluster")
+    monkeypatch.setattr(cluster, "resolve_user", AsyncMock(return_value=_ADMIN))
+    _dispatcher_reporting_who_it_served(monkeypatch)
+    pipe = _running_pipe()
+    try:
+        reply = await _panel_reply(
+            pipe, {"op": "act", "sid": "sid-1", "action": "whoami", "args": {}},
+            headers={"Authorization": f"Bearer {token_for('admin-1')}"},
+        )
+        assert reply == {"status": 200, "body": {"ok": True, "result": {"action": "whoami", "user": "admin-1"}}}
     finally:
         await pipe.close()
 
@@ -297,7 +314,7 @@ async def test_a_panel_action_runs_only_with_the_callers_own_live_socket(sid, mo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("op", ["act", "sub"])
-async def test_a_panel_request_carrying_only_the_login_cookie_is_refused_even_with_the_callers_own_socket(
+async def test_a_panel_request_from_another_site_is_refused_even_with_the_login_cookie_and_the_callers_own_socket(
     op, monkeypatch
 ):
     sio = _socket_layer(monkeypatch, get_user_id_from_session_pool=lambda sid: "admin-1" if sid == "sid-1" else None)
@@ -311,10 +328,16 @@ async def test_a_panel_request_carrying_only_the_login_cookie_is_refused_even_wi
         request = {"op": op, "sid": "sid-1"}
         if op == "act":
             request.update(action="config_get", args={})
-        reply = await _panel_reply(pipe, request, headers={"Cookie": "token=login-cookie-of-admin-1"})
+        reply = await _panel_reply(
+            pipe, request,
+            headers={
+                "Cookie": "token=login-cookie-of-admin-1", "Sec-Fetch-Site": "cross-site",
+                "Origin": "https://elsewhere.example.com",
+            },
+        )
         if op == "act":
-            assert reply["status"] == 401, reply
-            assert ran == [], f"an action ran on a request carrying only the login cookie: {ran}"
+            assert reply["status"] == 403, reply
+            assert ran == [], f"an action ran on a request another site sent: {ran}"
         else:
             assert reply == {"ok": False}, reply
             sio.enter_room.assert_not_awaited()

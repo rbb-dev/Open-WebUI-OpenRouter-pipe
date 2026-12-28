@@ -7,7 +7,7 @@ import secrets
 from typing import Any, TypeGuard
 
 from ...core.warn_latch import warn_level
-from .authz import resolve_user
+from .authz import resolve_user, sent_by_its_user
 
 logger = logging.getLogger(__name__)
 
@@ -97,28 +97,27 @@ def panel_request_of(text: Any) -> dict[str, Any] | None:
     return request
 
 
-async def _sent_with_bearer_header(http_request: Any) -> bool:
+async def _sent_by_its_user(http_request: Any) -> bool:
     if http_request is None:
         return False
     try:
-        from open_webui.utils.auth import bearer_security
+        return await sent_by_its_user(http_request)
     except ImportError:
         return False
-    return await bearer_security(http_request) is not None
 
 
 async def answer_panel_request(
     pipe: Any, user_id: str, request: dict[str, Any], http_request: Any = None
 ) -> dict[str, Any]:
     pipe_id = str(getattr(pipe, "id", "") or "")
-    if not await _sent_with_bearer_header(http_request):
+    if not await _sent_by_its_user(http_request):
         logger.warning(
-            "pipe_dashboard: a panel request was refused because it did not carry the Authorization header the panel sends (user=%s)",
+            "pipe_dashboard: a panel request was refused because it neither came from Open WebUI's own page nor carried a login token of its own (user=%s)",
             user_id or "?",
         )
         if request.get("op") == "sub":
             return {"ok": False}
-        return {"status": 401, "body": {"error": "authorization header required"}}
+        return {"status": 403, "body": {"error": "not sent by Open WebUI's own page"}}
     sid = request.get("sid")
     if not user_id or not _valid_token(sid) or await _session_user_id(sid) != user_id:
         logger.warning(

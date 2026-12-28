@@ -375,11 +375,12 @@ the raw events before batching, so a run that ends this way has the same embed, 
 session log as one that reaches its boundaries. If OpenRouter stops
 streaming panel deltas, the cards simply fill in at completion as before.
 
-- The live panel requires Open WebUI's **iframe same-origin** setting (Settings → Interface → "iframe sandbox
-  allow same origin") — the panel reads the session token to open its socket. With it off, the panel still
+- The live panel requires Open WebUI's **iframe same-origin** setting (Settings → Preferences → "iframe Sandbox
+  Allow Same Origin") — Open WebUI honours the login only for its own origin. With it off, the panel still
   renders the complete deliberation **statically** on completion / page reload (from the persisted embed) — just
   not live. The persisted embed is the panel's `embeds` event as Open WebUI saves it onto the message of a saved chat.
-  On a temporary chat there is no row to save it to and nothing to reload, so the panel is live-only there.
+  On a temporary chat Open WebUI sends a reply's events only to the page's own connection, so the panel does not
+  stream there: it fills in when the deliberation ends, and there is no row to save it to and nothing to reload.
 - A **browser close** mid-run does not abort the deliberation: Open WebUI runs it as a detached task, so it
   finishes server-side and the full panel + answer are persisted; reopening the chat shows the finished result —
   on a saved chat, which is the only place there is anything to reopen.
@@ -411,15 +412,16 @@ streaming panel deltas, the cards simply fill in at completion as before.
 
 The live panel runs inside Open WebUI's sandboxed embed iframe and opens its **own** authenticated
 Socket.IO connection back to this instance to receive `fusion:event` updates. It authenticates the
-**same way Open WebUI's own client does**: it reads the signed-in user's session token from
-`localStorage` and sends it as the Socket.IO handshake `auth: { token }`, which the server decodes to
-join that user's event room. No separate credential is minted or embedded — which is also why the
-**iframe same-origin** setting (above) is required: without it the iframe is a distinct origin, cannot
-read the token, and the panel stays static.
+**same way Open WebUI's own client does**: the browser sends Open WebUI's login cookie with the Socket.IO
+handshake, and the server joins the socket to that user's event room. The panel never sees the login, and no
+separate credential is minted or embedded — which is also why the **iframe same-origin** setting (above) is
+required: without it the iframe is a distinct origin, for which Open WebUI does not honour the cookie, and the
+panel stays static. When Open WebUI drops the socket during a long run because the login it opened with ran
+out, the panel connects again after 3 seconds with the login the page has renewed.
 
 Neither the panel nor its socket is created for a chat whose Fusion entry is `enabled: false`, and
-neither is created for a turn that will not deliberate for any other reason — so the token above is
-read only for a run that is actually going to stream events into it.
+neither is created for a turn that will not deliberate for any other reason — so a socket is
+opened only for a run that is actually going to stream events into it.
 
 Because the embed is a `srcdoc` document (origin `about:srcdoc`), it cannot reuse Open WebUI's bundled,
 module-scoped `socket.io-client`. Instead the Socket.IO client is **inlined directly into the panel
@@ -449,8 +451,8 @@ IFRAME_CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-in
 The failure mode is **non-fatal**: if `connect-src` omits this origin (or `script-src` omits
 `'unsafe-inline'`) the socket never opens, and the panel degrades to the fully-rendered **static**
 deliberation (from the persisted embed) with no live streaming and no error. This is the same fallback
-as running with the **iframe same-origin** setting off (above), where the panel cannot read the session
-token to authenticate the socket.
+as running with the **iframe same-origin** setting off (above), where Open WebUI does not honour the
+login for the panel's socket.
 
 ## Filter admin valves (on the filter itself)
 

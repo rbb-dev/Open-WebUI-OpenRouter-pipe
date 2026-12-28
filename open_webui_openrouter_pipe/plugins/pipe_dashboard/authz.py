@@ -43,6 +43,13 @@ def _owui() -> Any:
     )
 
 
+async def sent_by_its_user(request: Any) -> bool:
+    from open_webui.utils.auth import bearer_security
+    from open_webui.utils.sessions import same_origin
+
+    return await bearer_security(request) is not None or await same_origin(request)
+
+
 async def resolve_user(user_id: str | None) -> Any | None:
     if not user_id:
         return None
