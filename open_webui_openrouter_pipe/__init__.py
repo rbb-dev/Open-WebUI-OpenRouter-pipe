@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, Any
 
-_FALLBACK_VERSION = "2.10.0"
+_FALLBACK_VERSION = "2.11.0"
 
 __version__ = _FALLBACK_VERSION
 try:
