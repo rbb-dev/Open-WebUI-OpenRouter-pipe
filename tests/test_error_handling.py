@@ -2475,9 +2475,9 @@ async def test_a_refused_attachment_is_carried_once_by_the_closing_frames_when_t
     assert len(noted) == 1, f"the refusal was noted {len(noted)} times, not once on the closing frames: {statuses}"
     assert noted[0] == statuses[-1], f"the note is not the last status: {statuses}"
     assert noted[0][1].get("done") is True
-    completion_at = next(
+    completion_at = max(
         i for i, e in enumerate(events)
-        if e.get("type") == "chat:completion" and e["data"].get("done") is True
+        if e.get("type") == "chat:completion" and "content" in e["data"]
     )
     assert noted[0][0] < completion_at
     assert [

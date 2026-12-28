@@ -757,3 +757,28 @@ async def test_a_realtime_voice_call_is_told_the_request_failed_and_not_handed_t
         f"its microphone off until the user taps; got {_error_payloads(standard_items)!r}"
     )
     assert "provider said 400" in _content(standard_items), _content(standard_items)
+
+
+@pytest.mark.asyncio
+async def test_an_error_card_does_not_end_the_reply_before_open_webui_shows_it(
+    pipe_instance_async,
+):
+    pipe = pipe_instance_async
+    queue: asyncio.Queue[Any] = asyncio.Queue()
+
+    await pipe._event_emitter_handler._emit_templated_error_event(
+        _stream_emitter(pipe, queue),
+        template="### Card heading\n\nWhat went wrong.",
+        variables={},
+        log_message="a refused turn",
+    )
+
+    items = _drain(queue)
+    closing = [
+        item["event"]["data"]
+        for item in items
+        if isinstance(item, dict) and (item.get("event") or {}).get("type") == "chat:completion"
+    ]
+    assert "Card heading" in _content(items)
+    assert [data["content"] for data in closing] == ["### Card heading\n\nWhat went wrong."]
+    assert not any(data.get("done") for data in closing), closing

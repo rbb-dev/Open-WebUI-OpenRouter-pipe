@@ -905,7 +905,10 @@ class EventEmitterHandler:
                 completion_content = data.get("content")
                 if isinstance(completion_content, str):
                     carried = True
-                    if await self._put_middleware_stream_terminal(job, stream_queue, {"event": event}):
+                    unfinished = {**event, "data": {**data, "done": False}}
+                    if await self._put_middleware_stream_terminal(
+                        job, stream_queue, {"event": unfinished}
+                    ):
                         answer_pieces[:] = [completion_content]
                     else:
                         published = False
