@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Each entry links to the commit that introduced it.
 
+## [2.11.1](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/releases/tag/v2.11.1) — 2026-12-28
+
+### 🐛 Bug Fixes
+
+- show a failed reply's explanation at once when Open WebUI sends streamed text in larger pieces ([`ae46607`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/ae4660794614a8a95220f861e97a4433d288f316))
+- keep Open WebUI's saved memories out of image and video prompts, so help works with memory on ([`2156df4`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/2156df44aca5fddd269a9ffc6d7069efb9572ad9))
+
+### 📚 Documentation
+
+- empty the pending release notes after 2.11.0 ([`17fbd03`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/17fbd038bb4b8f6c534309f6eb7a32efc2b687b1))
 ## [2.11.0](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/releases/tag/v2.11.0) — 2026-12-28
 
 ### 🐛 Bug Fixes
@@ -18,6 +28,7 @@ Each entry links to the commit that introduced it.
 ### 📚 Documentation
 
 - empty the pending release notes after 2.10.0 ([`ecab1dd`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/ecab1dd25690e5bab40592cc4be580bb7f65cce0))
+- regenerate changelog for v2.11.0 ([`9100d3a`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/9100d3ab09571ae8c986137d1c4f16caf91a17b1))
 
 ### ⚙️ Miscellaneous Tasks
 
