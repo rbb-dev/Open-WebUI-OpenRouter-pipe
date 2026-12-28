@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Each entry links to the commit that introduced it.
 
+## [2.11.0](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/releases/tag/v2.11.0) — 2026-12-28
+
+### 🐛 Bug Fixes
+
+- keep the dashboard and Fusion panels signed in and readable on Open WebUI 0.14.3 ([`91813f2`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/91813f2900560e49aa7022f75987075aaf434aa2))
+- give the pipe's models an owner so Open WebUI can save them ([`38b543c`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/38b543c63a76feafee5ad167eaddc8f502e68709))
+- run the video helper on Open WebUI's renamed System Model settings and send a reference picture only to a model that takes one ([`5eeabc0`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/5eeabc06fc9d12715cc54adca2ac85742d8d3bd1))
+- handle refused tool arguments, offline machines and refused settings saves as Open WebUI 0.14.3 does, and send a recording once ([`86ba7c7`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/86ba7c75c33c1eb7d4db471a3e85e059451fa31f))
+
+### 📚 Documentation
+
+- empty the pending release notes after 2.10.0 ([`ecab1dd`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/ecab1dd25690e5bab40592cc4be580bb7f65cce0))
+
+### ⚙️ Miscellaneous Tasks
+
+- require Open WebUI 0.14.3 ([`b9d1391`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/b9d13918809d17e3e3a3d5ac243d600835151c03))
 ## [2.10.0](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/releases/tag/v2.10.0) — 2026-12-14
 
 ### 🐛 Bug Fixes
@@ -15,6 +31,7 @@ Each entry links to the commit that introduced it.
 ### 📚 Documentation
 
 - empty the pending release notes after 2.9.5 ([`8e9af61`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/8e9af61523a6f91d6dd229a5ac898b6191d20f81))
+- regenerate changelog for v2.10.0 ([`e8aec3c`](https://github.com/rbb-dev/Open-WebUI-OpenRouter-pipe/commit/e8aec3ce93c6c7c65c7083d3a0137e45053ddda2))
 
 ### 🧪 Testing
 
