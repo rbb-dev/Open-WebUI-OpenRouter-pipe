@@ -10,8 +10,8 @@ logger = logging.getLogger(__name__)
 TaskModelMode = Literal["internal", "external"]
 TaskModelFallback = Literal["none", "other_task_model"]
 
-_OWUI_TASK_MODEL_KEYS = ("task.model.default", "task.model.external")
-_OWUI_TASK_MODEL_PARAMS_KEY = "task.model.params"
+_OWUI_TASK_MODEL_KEYS = ("system_model.default", "system_model.external")
+_OWUI_TASK_MODEL_PARAMS_KEY = "system_model.params"
 
 _OWUI_REQUEST_SCOPED_PARAM_KEYS = frozenset(
     {
@@ -43,7 +43,7 @@ async def read_task_model_config() -> tuple[dict[str, str] | None, dict[str, Any
         rows = await _OwuiConfig.get_many(*_OWUI_TASK_MODEL_KEYS, _OWUI_TASK_MODEL_PARAMS_KEY)
     except Exception:
         logger.debug(
-            "structured_task: Open WebUI's Task Model settings could not be read",
+            "structured_task: Open WebUI's System Model settings could not be read",
             exc_info=True,
         )
         return None, {}
@@ -152,8 +152,8 @@ def select_task_model_candidates(
     mode: TaskModelMode,
     fallback: TaskModelFallback,
 ) -> list[str]:
-    internal = rows.get("task.model.default", "") if rows is not None else ""
-    external = rows.get("task.model.external", "") if rows is not None else ""
+    internal = rows.get("system_model.default", "") if rows is not None else ""
+    external = rows.get("system_model.external", "") if rows is not None else ""
 
     primary = internal if mode == "internal" else external
     other = external if mode == "internal" else internal
@@ -171,7 +171,7 @@ def select_task_model_candidates(
             kept.append(model_id)
         else:
             logger.debug(
-                "structured_task: dropped Task Model candidate %r: the host does not publish it",
+                "structured_task: dropped System Model candidate %r: the host does not publish it",
                 model_id,
             )
     return kept

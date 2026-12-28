@@ -64,7 +64,9 @@ from ..media import (
 )
 from ..media.frame_extraction import _INPUT_DEMUXER, _without_paths
 from ..models.catalog_manager import (
+    REFERENCE_PICTURES_IGNORED,
     REFERENCE_PICTURES_TAKEN,
+    REFERENCE_PICTURES_UNMENTIONED,
     catalog_model_id,
     model_reference_pictures,
 )
@@ -1048,6 +1050,8 @@ class VideoGenerationAdapter:
                         logger=self.logger,
                         fallback_prompt_text=prompt,
                         metadata=intent_metadata,
+                        takes_reference_pictures=self._model_reference_pictures(video_model, api_model_id)
+                        not in (REFERENCE_PICTURES_IGNORED, REFERENCE_PICTURES_UNMENTIONED),
                     )
                     self._intent_record_call(
                         intent_chat_id,

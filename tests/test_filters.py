@@ -3168,8 +3168,8 @@ async def _send_pictures_to_a_video_model(
             )
         asked: list[dict] = []
         if helper is not None:
-            _OwuiConfig._rows["task.model.default"] = "task-llm"
-            _OwuiConfig._rows["task.model.external"] = "task-llm"
+            _OwuiConfig._rows["system_model.default"] = "task-llm"
+            _OwuiConfig._rows["system_model.external"] = "task-llm"
             reply = {
                 "attachments_words": "",
                 "attachments_as": "not_said",
@@ -3299,6 +3299,43 @@ async def test_a_model_measured_to_ignore_reference_pictures_gets_frames_though_
     assert "input_references" not in sent, sent
     assert [f["image_url"]["url"] for f in sent["frame_images"]] == [_data_url_of("environment.png")]
     assert "character.png" in card, card
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("description", "sends_the_frame"),
+    [
+        ("Glimmer 5 makes short clips from a prompt or a first frame.", False),
+        ("Glimmer 5 makes short clips from a prompt, a first frame or reference images.", True),
+    ],
+)
+async def test_a_change_to_the_earlier_clip_sends_its_frame_as_a_reference_only_to_a_model_that_takes_references(
+    monkeypatch, description, sends_the_frame
+):
+    sent, card = await _send_pictures_to_a_video_model(
+        monkeypatch,
+        frame_types=["first_frame"],
+        description=description,
+        pictures=[],
+        earlier_turns=[
+            {"role": "user", "content": "make a red toy car video"},
+            {"role": "assistant", "content": "<video>/api/v1/files/earlier-clip/content</video>"},
+        ],
+        earlier_clip_frame=True,
+        helper={
+            "intent": "modify_prior_video",
+            "prompt": "a blue toy car on a white table",
+            "frame_plan": [
+                {"source": "prior_video_first_frame", "source_index": -1, "timestamp_seconds": None,
+                 "target": "input_reference"},
+            ],
+        },
+    )
+
+    assert sent["prompt"] == "a blue toy car on a white table"
+    assert "frame_images" not in sent, sent
+    assert bool(sent.get("input_references")) is sends_the_frame, sent
+    assert ("Style reference skipped" in card) is not sends_the_frame, card
 
 
 @pytest.mark.asyncio

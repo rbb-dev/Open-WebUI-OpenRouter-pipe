@@ -2163,8 +2163,8 @@ class RequestOrchestrator:
             if cannot_answer_in_text(task_spec):
                 self.logger.log(
                     warn_level(_warned_textless_task, "textless_task"),
-                    "Skipping the %s background task: %s only makes %s, never text. Set a Task "
-                    "Model under Admin Settings > Interface to get generated titles, tags and "
+                    "Skipping the %s background task: %s only makes %s, never text. Set a System "
+                    "Model under Admin Settings > System Model to get generated titles, tags and "
                     "follow-ups.",
                     task_name or "task",
                     capability_model_id,

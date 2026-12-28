@@ -3328,8 +3328,8 @@ description="Enable SSRF (Server-Side Request Forgery) protection for remote URL
     VIDEO_INTENT_TASK_MODEL_MODE: Literal["internal", "external"] = Field(
         default="external",
         description=(
-            "Which of Open WebUI's two Task Models, as configured in Open WebUI's "
-            "admin Task Model settings, to use as the intent classifier. 'internal' "
+            "Which of Open WebUI's two System Models, as configured in Open WebUI's "
+            "admin System Model settings, to use as the intent classifier. 'internal' "
             "uses the one for local models, 'external' the one for API models."
         ),
     )

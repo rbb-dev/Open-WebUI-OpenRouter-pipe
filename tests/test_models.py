@@ -5971,7 +5971,7 @@ async def test_over_the_model_tables_only_the_pipes_dropped_entries_go_with_thei
     settings = {
         "ui.default_models": f"{mine('default-a')},{mine('default-b')}",
         "models.default_metadata": {mine("dict-keyed"): {"hidden": False}},
-        "task.model.default": mine("task-model"),
+        "system_model.default": mine("task-model"),
         "ui.model_order_list": [mine("ordered")],
     }
     monkeypatch.setattr(owui_config.Config, "_rows", settings)

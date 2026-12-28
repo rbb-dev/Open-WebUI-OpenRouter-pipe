@@ -700,8 +700,8 @@ def _intent_valves():
 def _set_task_model(*, internal: str = "", external: str = "") -> None:
     from open_webui.models.config import Config as _OwuiConfig
 
-    _OwuiConfig._rows["task.model.default"] = internal
-    _OwuiConfig._rows["task.model.external"] = external
+    _OwuiConfig._rows["system_model.default"] = internal
+    _OwuiConfig._rows["system_model.external"] = external
 
 
 def _intent_request(owned_by: str = ""):

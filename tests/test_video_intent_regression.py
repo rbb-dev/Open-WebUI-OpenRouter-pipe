@@ -346,8 +346,8 @@ class TestFailureMetadata:
             )
             from open_webui.models.config import Config as _OwuiConfig
 
-            _OwuiConfig._rows["task.model.default"] = ""
-            _OwuiConfig._rows["task.model.external"] = "some/model"
+            _OwuiConfig._rows["system_model.default"] = ""
+            _OwuiConfig._rows["system_model.external"] = "some/model"
             request = SimpleNamespace(
                 app=SimpleNamespace(state=SimpleNamespace(MODELS={})),
             )

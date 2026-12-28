@@ -25,7 +25,7 @@ from collections.abc import Awaitable, Callable
 from enum import Enum
 from functools import partial, update_wrapper, wraps
 from types import SimpleNamespace
-from typing import Any, cast, get_args, get_type_hints
+from typing import Any, Literal, cast, get_args, get_origin, get_type_hints
 
 import pydantic
 
@@ -284,8 +284,8 @@ def _install_open_webui_stubs() -> None:
     models_config_mod = cast(Any, _ensure_module("open_webui.models.config"))
 
     class _Config:
-        # The Task Model settings an admin picks in OWUI land here as
-        # `task.model.default` / `task.model.external` (routers/tasks.py:41-44).
+        # The System Model settings an admin picks in OWUI land here as
+        # `system_model.default` / `system_model.external` (routers/system_model.py).
         # Module-global so a test can set rows, and a conftest sweep clears them
         # per test; the real one reads a DB row per call and caches nothing.
         _rows: dict[str, Any] = {}
@@ -296,9 +296,9 @@ def _install_open_webui_stubs() -> None:
             "ui.model_order_list": [],
             "models.default_metadata": {},
             "models.default_params": {},
-            "task.model.default": "",
-            "task.model.external": "",
-            "task.model.params": {},
+            "system_model.default": "",
+            "system_model.external": "",
+            "system_model.params": {},
             "evaluation.arena.models": [],
             "chat.context_compaction.model": "",
         }
@@ -878,7 +878,7 @@ def _install_open_webui_stubs() -> None:
     utils_pkg.ask_user = ask_user_mod
     utils_pkg.tool_calling = tool_calling_mod
 
-    # Open WebUI 0.13.3 `utils/tools.py`, copied verbatim: the pipe re-binds a tool's `__messages__` and `__files__`
+    # Open WebUI 0.14.3 `utils/tools.py`, copied verbatim: the pipe re-binds a tool's `__messages__` and `__files__`
     # through Open WebUI's own re-binder, so a stand-in would test a re-bind Open WebUI does not do.
     tools_mod = cast(Any, _ensure_module("open_webui.utils.tools"))
 
@@ -895,11 +895,19 @@ def _install_open_webui_stubs() -> None:
             sig, type_hints = function_introspection
 
         def coerce_kwargs(kwargs):
+            kwargs = {
+                name: value for name, value in kwargs.items() if not (name.startswith('__') and name in sig.parameters)
+            }
             for name, value in kwargs.items():
-                if name not in sig.parameters or value is None:
+                if name not in sig.parameters:
                     continue
 
                 annotation = type_hints.get(name, sig.parameters[name].annotation)
+                if get_origin(annotation) is Literal and value not in get_args(annotation):
+                    raise ValueError(f'{name} must be one of: {", ".join(map(str, get_args(annotation)))}')
+                if value is None:
+                    continue
+
                 args = set(get_args(annotation))
                 if isinstance(value, str) and (annotation is int or args == {int, type(None)}):
                     kwargs[name] = int(value)
@@ -998,13 +1006,16 @@ def _install_open_webui_stubs() -> None:
     tools_mod.guard_tool_enabled = _guard_tool_enabled
     utils_pkg.tools = tools_mod
 
-    # Open WebUI 0.12.0 `utils/tool_search.py::strip_deferred_tools_manifest` and its pattern, copied without the
+    # Open WebUI 0.14.3 `utils/tool_search.py::strip_deferred_tools_manifest` and its pattern, copied without the
     # docstring. `resolve_tool_call` (0.12.2) is left out on purpose, so the pipe's import of it resolves to None here.
     tool_search_mod = cast(Any, _ensure_module("open_webui.utils.tool_search"))
     _MANIFEST_RE = re.compile(r'\n?<available_tools>\n.*?</available_tools>', re.DOTALL)
 
     def _strip_deferred_tools_manifest(system_prompt: str | None) -> str | None:
-        return _MANIFEST_RE.sub('', system_prompt) if system_prompt else system_prompt
+        if not system_prompt:
+            return system_prompt
+        head, tag, tail = system_prompt.rpartition('</available_tools>')
+        return _MANIFEST_RE.sub('', head + tag) + tail
 
     tool_search_mod.strip_deferred_tools_manifest = _strip_deferred_tools_manifest
     utils_pkg.tool_search = tool_search_mod

@@ -561,6 +561,7 @@ def validate_intent_params(
     prior_clarifications_in_session: int,
     max_clarifications: int,
     fallback_prompt: str,
+    takes_reference_pictures: bool = True,
 ) -> VideoIntentResult:
     downgrades: list[str] = []
 
@@ -707,6 +708,10 @@ def validate_intent_params(
 
             if target == "input_reference" and not supported_frame_types:
                 downgrades.append("dropped_input_reference_no_frame_support_for_model")
+                continue
+
+            if target == "input_reference" and not takes_reference_pictures:
+                downgrades.append("dropped_input_reference_not_taken_by_model")
                 continue
 
             if target in ("first_frame", "last_frame"):
@@ -892,6 +897,7 @@ async def resolve_intent(
     invoke_chat_completion: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
     fallback_prompt_text: str = "",
     metadata: dict[str, Any] | None = None,
+    takes_reference_pictures: bool = True,
 ) -> VideoIntentResult:
     fallback = fallback_intent_result(fallback_prompt_text)
     _t0: float | None = None
@@ -950,8 +956,8 @@ async def resolve_intent(
             )
             logger.log(
                 _no_task_model_warn_level(chat_id),
-                "video_intent: Open WebUI reported no usable task model under "
-                "task.model.default / task.model.external"
+                "video_intent: Open WebUI reported no usable System Model under "
+                "system_model.default / system_model.external"
                 + retired_clause
                 + "; the classifier is skipped "
                 "and this turn degrades open",
@@ -1019,6 +1025,7 @@ async def resolve_intent(
             prior_clarifications_in_session=prior_clar,
             max_clarifications=max_clar,
             fallback_prompt=fallback_prompt_text,
+            takes_reference_pictures=takes_reference_pictures,
         )
         result.prior_videos = prior_videos
         if conversation_window and conversation_window[0]:
@@ -1161,6 +1168,9 @@ _DOWNGRADE_USER_MESSAGES: dict[str, str] = {
     "thumbnail_upload_failed": "A preview picture for this frame could not be stored.",
     "dropped_input_reference_no_frame_support_for_model": (
         "Style reference skipped (not supported by model yet)."
+    ),
+    "dropped_input_reference_not_taken_by_model": (
+        "Style reference skipped (this model is not known to take reference pictures)."
     ),
     "dropped_uploaded_attachment_index": (
         "That attachment is not on this turn, so the frame it was to supply was left out."

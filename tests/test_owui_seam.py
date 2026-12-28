@@ -215,3 +215,21 @@ def test_owui_import_seam_resolves(module: str, symbol: str | None, is_optional:
     )
 
 
+def _open_webuis_setting_keys() -> set[str]:
+    source = (open_webui_package_dir() / "config.py").read_text(encoding="utf-8")
+    keys: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Dict):
+            names = [key.value for key in node.keys if isinstance(key, ast.Constant) and isinstance(key.value, str)]
+            if "ui.default_models" in names:
+                keys.update(names)
+    return keys
+
+
+def test_every_open_webui_setting_the_pipe_reads_exists_in_the_installed_release():
+    from open_webui_openrouter_pipe.structured_task import orchestrator
+
+    read = {*orchestrator._OWUI_TASK_MODEL_KEYS, orchestrator._OWUI_TASK_MODEL_PARAMS_KEY, "ui.default_interface_settings"}
+    known = _open_webuis_setting_keys()
+    assert known
+    assert read - known == set()
